@@ -17,10 +17,10 @@ photos or a delay.
 """
 
 import os
-from contextlib import asynccontextmanager
 
-from embedded_system_services.api_ble import ApiBleClient
+from pydantic_ai import RunContext
 
+from camera_agent.ble import BleSession
 from camera_agent.tools._debug import log_tool_call
 
 DEFAULT_AEC = os.getenv("CAMERA_AGENT_AEC", "off")
@@ -52,19 +52,9 @@ def _build_settings(
     return settings
 
 
-@asynccontextmanager
-async def _camera_session(device: str):
-    """Open one BLE connection and guarantee disconnection."""
-    client = ApiBleClient(device_name=device)
-    await client.connect()
-    try:
-        yield client
-    finally:
-        await client.disconnect()
-
-
 @log_tool_call
 async def take_picture(
+    ctx: RunContext[BleSession],
     output_path: str = "snapshot.jpg",
     *,
     shutter: int = DEFAULT_SHUTTER,
@@ -107,7 +97,6 @@ async def take_picture(
         str: Confirmation message with file path and size in bytes.
              Example: "Photo saved to snapshot.jpg (4521 bytes)"
     """
-    device = os.getenv("CAMERA_AGENT_DEVICE", "ApiBLE")
     settings = _build_settings(
         shutter=shutter,
         gain=gain,
@@ -117,7 +106,7 @@ async def take_picture(
         quality=quality,
     )
 
-    async with _camera_session(device) as client:
+    async with ctx.deps.session() as client:
         await client.set_camera_settings(**settings)
         info = await client.capture(output_path)
 
@@ -127,6 +116,7 @@ async def take_picture(
 
 @log_tool_call
 async def take_pictures(
+    ctx: RunContext[BleSession],
     count: int,
     interval_sec: float = 1.0,
     output_prefix: str = "photo",
@@ -145,7 +135,7 @@ async def take_pictures(
     between them". Do not call ``take_picture`` repeatedly for a series.
     This tool never uses the flash.
 
-    One BLE connection is opened for the whole series. The camera settings
+    The shared BLE session is used for the whole series. The camera settings
     are applied once, then ``ApiBleClient.stream()`` captures the requested
     number of photos and sleeps between completed captures. There is no
     delay after the final photo.
@@ -180,7 +170,6 @@ async def take_pictures(
     if not output_prefix or "{" in output_prefix or "}" in output_prefix:
         return "output_prefix must be non-empty and must not contain braces"
 
-    device = os.getenv("CAMERA_AGENT_DEVICE", "ApiBLE")
     settings = _build_settings(
         shutter=shutter,
         gain=gain,
@@ -191,7 +180,7 @@ async def take_pictures(
     )
     output_pattern = f"{output_prefix}{{}}.jpg"
 
-    async with _camera_session(device) as client:
+    async with ctx.deps.session() as client:
         await client.set_camera_settings(**settings)
         results = await client.stream(
             count=count,
@@ -213,6 +202,7 @@ async def take_pictures(
 
 @log_tool_call
 async def take_picture_with_flash(
+    ctx: RunContext[BleSession],
     output_path: str = "snapshot.jpg",
     *,
     shutter: int = DEFAULT_SHUTTER,
@@ -253,7 +243,6 @@ async def take_picture_with_flash(
         str: Confirmation message with file path and size in bytes.
              Example: "Photo saved to snapshot.jpg (4521 bytes, flash on)"
     """
-    device = os.getenv("CAMERA_AGENT_DEVICE", "ApiBLE")
     settings = _build_settings(
         shutter=shutter,
         gain=gain,
@@ -263,7 +252,7 @@ async def take_picture_with_flash(
         quality=quality,
     )
 
-    async with _camera_session(device) as client:
+    async with ctx.deps.session() as client:
         await client.set_camera_settings(**settings)
         info = await client.capture_with_flash(output_path)
 

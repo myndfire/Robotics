@@ -49,9 +49,9 @@ All firmware targets an **ESP32-S3** (nulllaborg ESP32-S3 CAM for camera apps, D
 
 ## ApiBLE
 
-The primary unified BLE app is [`apps/ApiBLE`](apps/ApiBLE/). It combines Camera (CA00), GPIO (BA00), and Config (CF00) BLE services on a single server, advertising as **"ApiBLE"**, and exposes persisted over-the-air settings — including BLE throughput knobs (`ble_mtu`, `chunk_size`, `chunk_delay_ms`) and capture controls (`shutter`, `gain`, `aec`, `size`, `quality`).
+The primary unified BLE app is [`apps/ApiBLE`](apps/ApiBLE/). It combines HardwareControl (HC00), Camera (CA00), and Config (CF00) BLE services on a single server, advertising as **"ApiBLE"**, and exposes persisted over-the-air settings — including BLE throughput knobs (`ble_mtu`, `chunk_size`, `chunk_delay_ms`) and capture controls (`shutter`, `gain`, `aec`, `size`, `quality`).
 
-ApiBLE is self-contained: its Camera/GPIO/Config modules live in `apps/ApiBLE/src`, and it does **not** link any library from `services/`.
+ApiBLE is self-contained: its HardwareControl/Camera/Config modules live in `apps/ApiBLE/src`, and it does **not** link any library from `services/`.
 
 | App | Services used |
 |---|---|

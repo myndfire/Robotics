@@ -20,7 +20,7 @@ uv pip install -e .
 
 | Module | Protocol | Firmware Service | What it controls |
 |---|---|---|---|
-| `api_ble` | BLE GATT | ApiBLE | Unified: Camera + GPIO + Config |
+| `api_ble` | BLE GATT | ApiBLE | Unified: HardwareControl + Camera + Config |
 
 ## Usage
 
@@ -40,11 +40,15 @@ async def main():
     await api.set_camera_settings(quality=10)
     await api.capture_with_flash("night.jpg")
 
-    # GPIO
-    await api.configure_pin(1, "out")
-    await api.set_pin(1, 1)
-    value = await api.get_pin(14)
-    metadata = await api.read_gpio_metadata()
+    # GPIO (HC00)
+    await api.gpio.set_mode(1, "out")
+    await api.gpio.set(1, 1)
+    value = await api.gpio.get(14)
+    await api.gpio.set_timed(
+        pin=14, value=0, duration_sec=5, final_value=1
+    )
+    await api.gpio.state()
+    print(api.drain_events())
 
     # Config
     await api.set_config(tenant_id="abc", user_id="xyz")
@@ -71,12 +75,13 @@ asyncio.run(main())
 | `get_camera_settings()` | — | `dict` | Read camera settings |
 | `set_camera_settings(**kwargs)` | `quality, size, brightness, ...` | `None` | Update camera settings |
 | `get_camera_params()` | — | `dict` | Read valid settings schema |
-| `configure_pin(pin, mode)` | `pin: int, mode: str` | `None` | GPIO mode: `"out"`, `"in"`, `"ain"` |
-| `set_pin(pin, value)` | `pin: int, value: int` | `None` | Digital write |
-| `get_pin(pin)` | `pin: int` | `int \| None` | Read pin value and configured type |
-| `read_gpio_state()` | — | `dict` | Alias for `read_gpio_metadata()` |
-| `read_gpio_metadata()` | — | `dict` | LED state and pins as `{n: {"value", "type"}}` |
-| `set_led(color)` | `color: str` | `None` | LED color or `"off"` |
+| `gpio.set(pin, value)` | `pin: int, value: int` | `CommandResult` | Drive a GPIO output |
+| `gpio.get(pin)` | `pin: int` | `CommandResult` | Read a GPIO pin |
+| `gpio.set_mode(pin, mode)` | `pin: int, mode: str` | `CommandResult` | GPIO mode: `"out"`, `"in"`, `"ain"` |
+| `gpio.set_timed(pin, value, duration_sec, final_value)` | all required | `CommandResult` | Hold a GPIO level, then drive an explicit final level |
+| `gpio.state()` | — | `CommandResult` | Read all configured pins |
+| `execute(op, **args)` | `op: str` | `CommandResult` | Raw HC00 JSON command |
+| `drain_events()` | — | `list[dict]` | Return and clear `gpio.final` events |
 | `get_config()` | — | `dict` | Read all config keys |
 | `set_config(**kwargs)` | `key=value` | `None` | Set typed config keys |
 | `get_config_schema()` | — | `str` | Read config schema |
@@ -105,17 +110,21 @@ The firmware auto-sizes `chunk_size` to the negotiated ATT MTU (one notification
 await api.set_camera_settings(ble_mtu=517, chunk_delay_ms=2)
 ```
 
-### GPIO Service (`0000BA00-0000-1000-8000-00805F9B34FB`)
+### HardwareControl Service (`0000AC00-0000-1000-8000-00805F9B34FB`)
 
 | Characteristic | UUID | Properties | Purpose |
 |---|---|---|---|
-| Control (BA01) | `...BA01` | Write | Commands: `led=red`, `pin=4:out`, `set=4:1`, `get=4` |
-| Status (BA02) | `...BA02` | Read | State: `led=no_led,4:1:out,7:512:ain` |
+| Command (AC01) | `...AC01` | Write | JSON command |
+| Response (AC02) | `...AC02` | Notify | JSON response and `gpio.final` events |
+| Capabilities (AC03) | `...AC03` | Read | JSON protocol version and supported ops |
 
-Multiple commands in one write (comma-separated):
+Example:
+```json
+{"id":43,"op":"gpio.set_timed","pin":14,"value":0,"duration_ms":5000,"final_value":1}
 ```
-led=green,pin=4:out,set=4:1
-```
+
+`gpio.set_timed` requires all fields. The device owns the timer and emits a
+`gpio.final` event when the final state is applied.
 
 ### Config Service (`0000CF00-0000-1000-8000-00805F9B34FB`)
 

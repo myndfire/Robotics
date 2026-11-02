@@ -2,8 +2,8 @@
 """CLI test tool for the unified ApiBLE firmware over BLE.
 
 Communicates with an ESP32-S3 running ApiBLE — advertises as "ApiBLE",
-delivers camera snapshots, GPIO control, and extensible typed config
-via three BLE services (CA00, BA00, CF00).
+delivers structured GPIO control, camera snapshots, and extensible typed
+config via three BLE services (HC00, CA00, CF00).
 
 ── Quick Start ───────────────────────────────────────────────────
 
@@ -22,10 +22,11 @@ via three BLE services (CA00, BA00, CF00).
        uv run python test_api_ble.py --camera-settings     # read settings
        uv run python test_api_ble.py --set-cam quality=10  # change setting
        uv run python test_api_ble.py --chunk-delay-ms 2    # tune BLE throughput
-       uv run python test_api_ble.py --pin 1:out           # configure GPIO
-       uv run python test_api_ble.py --set-pin 1:1         # GPIO HIGH
-       uv run python test_api_ble.py --get-pin 14          # read GPIO 14
-       uv run python test_api_ble.py --config tenant_id=abc,user_id=xyz
+     uv run python test_api_ble.py --pin 1:out           # configure GPIO
+     uv run python test_api_ble.py --set-pin 1:1         # GPIO HIGH
+     uv run python test_api_ble.py --get-pin 14          # read GPIO 14
+     uv run python test_api_ble.py --gpio-timed 14:0:5000:1 --wait 6
+     uv run python test_api_ble.py --config tenant_id=abc,user_id=xyz
        uv run python test_api_ble.py --show-config         # read all config
        uv run python test_api_ble.py --schema              # read config schema
 
@@ -45,9 +46,14 @@ via three BLE services (CA00, BA00, CF00).
       CA04 Read   — frame info JSON
       CA05 Read   — params schema JSON
 
-    GPIO    BA00:
-      BA01 Write  — "pin=1:out", "set=1:1", "get=1", "led=red"
-      BA02 Read   — "led=<led>,<pin#>:<value>:<type>,..."
+    Hardware HC00:
+      AC01 Write  — JSON command
+      AC02 Notify — JSON response and gpio.final events
+      AC03 Read   — JSON capabilities
+
+      Example command:
+        {"id":43,"op":"gpio.set_timed","pin":14,"value":0,
+         "duration_ms":5000,"final_value":1}
 
     Config  CF00:
       CF01 Write  — "key=val,key=val,..."
@@ -94,17 +100,20 @@ async def main():
                         help="Read valid camera settings schema")
 
     # GPIO
-    gpio = parser.add_argument_group("GPIO (BA00)")
+    gpio = parser.add_argument_group("GPIO (HC00)")
     gpio.add_argument("--pin", type=str, default=None,
                       help='Configure pin mode. Format: "1:out" or "14:ain"')
     gpio.add_argument("--set-pin", type=str, default=None,
                       help='Digital write. Format: "1:1" (HIGH) or "1:0" (LOW)')
     gpio.add_argument("--get-pin", type=str, default=None,
                       help='Read pin. Format: "14"')
-    gpio.add_argument("--led", type=str, default=None,
-                      help="Set LED color (red, green, blue, cyan, magenta, yellow, white, on, off)")
+    gpio.add_argument("--gpio-timed", type=str, default=None,
+                      help='Timed set. Format: "14:0:5000:1" '
+                           '(pin:value:duration_ms:final_value)')
     gpio.add_argument("--gpio-state", action="store_true",
-                      help="Read full GPIO/LED state")
+                      help="Read full GPIO state")
+    gpio.add_argument("--wait", type=float, default=0.0, metavar="SEC",
+                      help="Keep the connection open after commands and print gpio.final events")
 
     # Config
     config = parser.add_argument_group("Config (CF00)")
@@ -124,7 +133,8 @@ async def main():
         args.snapshot is not None, args.stream > 0, args.flash,
         args.camera_settings, args.set_cam, args.cam_params, args.chunk_delay_ms is not None,
         args.chunk_size is not None, args.ble_mtu is not None,
-        args.pin, args.set_pin, args.get_pin, args.led, args.gpio_state,
+        args.pin, args.set_pin, args.get_pin, args.gpio_timed,
+        args.gpio_state, args.wait > 0,
         args.config, args.show_config, args.schema, args.clear_config
     ]):
         args.snapshot = "snapshot.jpg"
@@ -169,30 +179,59 @@ async def main():
         if args.pin:
             parts = args.pin.split(":")
             if len(parts) == 2:
-                await client.configure_pin(int(parts[0]), parts[1])
+                result = await client.gpio.set_mode(int(parts[0]), parts[1])
+                print("ok" if result.ok else f"error: {result.error}")
             else:
                 print("Invalid pin format. Use: --pin 1:out")
 
         if args.set_pin:
             parts = args.set_pin.split(":")
             if len(parts) == 2:
-                await client.set_pin(int(parts[0]), int(parts[1]))
+                result = await client.gpio.set(int(parts[0]), int(parts[1]))
+                print("ok" if result.ok else f"error: {result.error}")
             else:
                 print("Invalid set-pin format. Use: --set-pin 1:1")
 
         if args.get_pin:
-            await client.get_pin(int(args.get_pin))
+            pin = int(args.get_pin)
+            result = await client.gpio.get(pin)
+            if result.ok:
+                print(f"GPIO {pin} = {result.value}")
+            else:
+                print(f"error: {result.error}")
 
-        if args.led:
-            await client.set_led(args.led)
+        if args.gpio_timed:
+            parts = args.gpio_timed.split(":")
+            if len(parts) == 4:
+                pin, value, duration_ms, final_value = (int(p) for p in parts)
+                result = await client.gpio.set_timed(
+                    pin, value, duration_ms / 1000.0, final_value
+                )
+                if result.ok:
+                    print(
+                        f"GPIO {pin} set to {value} for "
+                        f"{duration_ms / 1000.0:g}s; final {final_value}"
+                    )
+                else:
+                    print(f"error: {result.error}")
+            else:
+                print(
+                    "Invalid gpio-timed format. "
+                    "Use: --gpio-timed 14:0:5000:1"
+                )
 
         if args.gpio_state:
-            metadata = await client.read_gpio_metadata()
-            print("── GPIO State ──")
-            print(f"  led: {metadata['led']}")
-            for pin in sorted(metadata["pins"]):
-                info = metadata["pins"][pin]
-                print(f"  pin {pin}: {info['type']} = {info['value']}")
+            result = await client.gpio.state()
+            if result.ok:
+                print(json.dumps(result.raw.get("pins", []), indent=2))
+            else:
+                print(f"error: {result.error}")
+
+        if args.wait > 0:
+            print(f"Waiting {args.wait:g}s for gpio.final events...")
+            await asyncio.sleep(args.wait)
+            for event in client.drain_events():
+                print(json.dumps(event))
 
         # ── Config ───────────────────────────────────────────────
         if args.config:

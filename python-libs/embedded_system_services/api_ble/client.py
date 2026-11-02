@@ -2,16 +2,21 @@
 ApiBleClient — Unified BLE client for the ApiBLE firmware app.
 
 Communicates with an ESP32-S3 running the ApiBLE app over BLE.
-Provides unified access to all three services:
-  - Camera  (CA00) — snapshots, flash snapshots, settings, chunked JPEG
-  - GPIO    (BA00) — pin control, optional NeoPixel LED
-  - Config  (CF00) — extensible typed NVS configuration
+Provides access to:
+  - HardwareControl (HC00) — structured JSON GPIO control
+  - Camera          (CA00) — snapshots, flash snapshots, settings, chunked JPEG
+  - Config          (CF00) — extensible typed NVS configuration
 
 Protocol:
     Service UUIDs:
-      Camera  CA00: 0000CA00-0000-1000-8000-00805F9B34FB
-      GPIO    BA00: 0000BA00-0000-1000-8000-00805F9B34FB
-      Config  CF00: 0000CF00-0000-1000-8000-00805F9B34FB
+      Hardware HC00: 0000AC00-0000-1000-8000-00805F9B34FB
+      Camera   CA00: 0000CA00-0000-1000-8000-00805F9B34FB
+      Config   CF00: 0000CF00-0000-1000-8000-00805F9B34FB
+
+    HardwareControl characteristics:
+      AC01 Write  — JSON command
+      AC02 Notify — JSON response and events
+      AC03 Read   — JSON capabilities
 
     Camera characteristics:
       CA01 Write  — "snapshot", "flash_snapshot", "flash_on", "flash_off"
@@ -20,20 +25,22 @@ Protocol:
       CA04 Read   — frame info JSON
       CA05 Read   — settings params schema
 
-    GPIO characteristics:
-      BA01 Write  — "pin=1:out", "set=1:1", "get=1", "led=red"
-      BA02 Read   — "led=<led>,<pin#>:<value>:<type>,..."
-
     Config characteristics:
       CF01 Write  — "key=val,key=val,..."
       CF02 Read   — full state string
       CF03 Read   — schema string
 """
 
+from __future__ import annotations
+
 import asyncio
 import json
+import math
 import struct
 import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any
 
 try:
     from bleak import BleakScanner, BleakClient
@@ -43,9 +50,14 @@ except ImportError:
 
 # ── Service UUIDs ──────────────────────────────────────────────────────────
 
+HARDWARE_SERVICE_UUID = "0000ac00-0000-1000-8000-00805f9b34fb"
 CAMERA_SERVICE_UUID   = "0000ca00-0000-1000-8000-00805f9b34fb"
-GPIO_SERVICE_UUID     = "0000ba00-0000-1000-8000-00805f9b34fb"
 CONFIG_SERVICE_UUID   = "0000cf00-0000-1000-8000-00805f9b34fb"
+
+# HardwareControl
+HC_COMMAND_CHAR      = "0000ac01-0000-1000-8000-00805f9b34fb"
+HC_RESPONSE_CHAR     = "0000ac02-0000-1000-8000-00805f9b34fb"
+HC_CAPABILITIES_CHAR = "0000ac03-0000-1000-8000-00805f9b34fb"
 
 # Camera
 CA_CONTROL_CHAR   = "0000ca01-0000-1000-8000-00805f9b34fb"
@@ -58,20 +70,72 @@ CA_PARAMS_CHAR    = "0000ca05-0000-1000-8000-00805f9b34fb"
 CA_CMD_SNAPSHOT       = b"snapshot"
 CA_CMD_FLASH_SNAPSHOT = b"flash_snapshot"
 
-# GPIO
-BA_CONTROL_CHAR   = "0000ba01-0000-1000-8000-00805f9b34fb"
-BA_STATUS_CHAR    = "0000ba02-0000-1000-8000-00805f9b34fb"
-
 # Config
 CF_CONTROL_CHAR   = "0000cf01-0000-1000-8000-00805f9b34fb"
 CF_STATE_CHAR     = "0000cf02-0000-1000-8000-00805f9b34fb"
 CF_SCHEMA_CHAR    = "0000cf03-0000-1000-8000-00805f9b34fb"
 
-VALID_LED_COLORS = {"on", "off", "red", "green", "blue", "cyan", "magenta", "yellow", "white"}
+
+@dataclass
+class CommandResult:
+    """Result of a HardwareControl command."""
+
+    ok: bool
+    error: str = ""
+    value: int | None = None
+    raw: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Capabilities:
+    """Capabilities reported by the HardwareControl service."""
+
+    protocol: int = 0
+    firmware: str = ""
+    ops: set[str] = field(default_factory=set)
+
+
+class GpioController:
+    """Typed GPIO facade over the HardwareControl service."""
+
+    def __init__(self, client: "ApiBleClient"):
+        self._client = client
+
+    async def set(self, pin: int, value: int) -> CommandResult:
+        return await self._client.execute("gpio.set", pin=pin, value=value)
+
+    async def get(self, pin: int) -> CommandResult:
+        return await self._client.execute("gpio.get", pin=pin)
+
+    async def set_mode(self, pin: int, mode: str) -> CommandResult:
+        return await self._client.execute("gpio.set_mode", pin=pin, mode=mode)
+
+    async def state(self) -> CommandResult:
+        return await self._client.execute("gpio.state")
+
+    async def set_timed(
+        self,
+        pin: int,
+        value: int,
+        duration_sec: float,
+        final_value: int,
+    ) -> CommandResult:
+        if not math.isfinite(duration_sec) or duration_sec <= 0:
+            return CommandResult(False, "duration_sec must be positive")
+        duration_ms = max(1, round(duration_sec * 1000))
+        if duration_ms > 0xFFFFFFFF:
+            return CommandResult(False, "duration_sec is too large")
+        return await self._client.execute(
+            "gpio.set_timed",
+            pin=pin,
+            value=value,
+            duration_ms=duration_ms,
+            final_value=final_value,
+        )
 
 
 class ApiBleClient:
-    """Unified BLE client for ApiBLE firmware (Camera + GPIO + Config)."""
+    """Unified BLE client for ApiBLE firmware (HardwareControl + Camera + Config)."""
 
     def __init__(self, device_name="ApiBLE", timeout=10.0, chunk_timeout=5.0):
         self._device_name = device_name
@@ -83,10 +147,30 @@ class ApiBleClient:
         self._frame_total = 0
         self._frame_event = None
 
+        self._hc_available = False
+        self._hc_mtu = 0
+        self._hc_next_id = 1
+        self._hc_pending: dict[int, asyncio.Future] = {}
+        self._hc_events: deque[dict[str, Any]] = deque(maxlen=64)
+        self.capabilities: Capabilities | None = None
+
+        self.gpio = GpioController(self)
+
     # ── Connection ──────────────────────────────────────────────
+
+    @property
+    def is_connected(self) -> bool:
+        """Whether the underlying Bleak client is connected."""
+        return bool(
+            self._client is not None
+            and getattr(self._client, "is_connected", False)
+        )
 
     async def connect(self, name=None):
         """Scan for the BLE device and connect."""
+        if self.is_connected:
+            return True
+
         if BleakScanner is None:
             raise RuntimeError("Bleak is required: pip install bleak")
 
@@ -117,9 +201,25 @@ class ApiBleClient:
         if not self._client.is_connected:
             raise RuntimeError("Failed to connect")
 
-        # Subscribe to frame notifications
+        # Subscribe to camera frame notifications
         self._frame_event = asyncio.Event()
         await self._client.start_notify(CA_FRAME_CHAR, self._on_frame_notify)
+
+        self._hc_mtu = getattr(self._client, "mtu_size", 0) or 0
+        self._hc_pending.clear()
+        self._hc_events.clear()
+
+        try:
+            await self._client.start_notify(
+                HC_RESPONSE_CHAR, self._on_hc_notify
+            )
+            self._hc_available = True
+        except Exception as exc:
+            self._hc_available = False
+            print(f"HardwareControl unavailable: {exc}")
+
+        if self._hc_available:
+            await self._load_capabilities()
 
         try:
             mtu = getattr(self._client, "mtu_size", 0) or 0
@@ -128,15 +228,41 @@ class ApiBleClient:
             print(f"Connected: {self._client.is_connected}")
         return True
 
+    async def _load_capabilities(self) -> None:
+        """Read HC03 capabilities from the device."""
+        try:
+            raw = await self._client.read_gatt_char(HC_CAPABILITIES_CHAR)
+            data = json.loads(bytes(raw).decode())
+            self.capabilities = Capabilities(
+                protocol=int(data.get("protocol", 0)),
+                firmware=str(data.get("firmware", "")),
+                ops=set(data.get("ops", [])),
+            )
+        except Exception as exc:
+            self.capabilities = None
+            self._hc_available = False
+            print(f"HardwareControl capabilities unavailable: {exc}")
+
     async def disconnect(self):
-        """Disconnect from the BLE device."""
-        if self._client and self._client.is_connected:
-            try:
-                await self._client.stop_notify(CA_FRAME_CHAR)
-            except Exception:
-                pass
-            await self._client.disconnect()
-            print("Disconnected.")
+        """Disconnect from the BLE device and clear connection state."""
+        client = self._client
+        if client is not None:
+            if getattr(client, "is_connected", False):
+                for char in (CA_FRAME_CHAR, HC_RESPONSE_CHAR):
+                    try:
+                        await client.stop_notify(char)
+                    except Exception:
+                        pass
+                await client.disconnect()
+                print("Disconnected.")
+            self._client = None
+
+        for future in self._hc_pending.values():
+            if not future.done():
+                future.set_exception(RuntimeError("BLE disconnected"))
+        self._hc_pending.clear()
+        self._hc_available = False
+        self.capabilities = None
 
     # ── Camera: Frame chunk reception ───────────────────────────
 
@@ -251,85 +377,93 @@ class ApiBleClient:
             print(f"Error reading params: {e}")
             return {}
 
-    # ── GPIO ────────────────────────────────────────────────────
+    # ── HardwareControl ────────────────────────────────────────
 
-    async def configure_pin(self, pin, mode="out"):
-        """Configure a GPIO pin mode."""
-        payload = f"pin={pin}:{mode}"
-        await self._client.write_gatt_char(
-            BA_CONTROL_CHAR, payload.encode(), response=True
+    def _on_hc_notify(self, sender, data):
+        """Handle HC02 responses and async events."""
+        try:
+            payload = json.loads(bytes(data).decode())
+        except Exception as exc:
+            print(f"HardwareControl: invalid notification: {exc}")
+            return
+
+        if "event" in payload:
+            self._hc_events.append(payload)
+            return
+
+        request_id = payload.get("id")
+        if not isinstance(request_id, int):
+            return
+        future = self._hc_pending.pop(request_id, None)
+        if future and not future.done():
+            future.set_result(payload)
+
+    async def execute(self, op: str, **args: Any) -> CommandResult:
+        """Send one HardwareControl JSON command and await its response."""
+        if not self._hc_available:
+            return CommandResult(
+                False,
+                "HardwareControl service unavailable; reflash ApiBLE firmware.",
+            )
+        if self.capabilities is not None and op not in self.capabilities.ops:
+            return CommandResult(
+                False,
+                f"Firmware does not support '{op}'; reflash ApiBLE firmware.",
+            )
+
+        request_id = self._hc_next_id
+        self._hc_next_id = (self._hc_next_id + 1) & 0xFFFFFFFF
+        if self._hc_next_id == 0:
+            self._hc_next_id = 1
+
+        payload = {"id": request_id, "op": op, **args}
+        encoded = json.dumps(payload, separators=(",", ":")).encode()
+        if self._hc_mtu and len(encoded) + 3 > self._hc_mtu:
+            return CommandResult(
+                False,
+                f"BLE MTU too small for command "
+                f"({len(encoded) + 3} > {self._hc_mtu}).",
+            )
+
+        loop = asyncio.get_running_loop()
+        future = loop.create_future()
+        self._hc_pending[request_id] = future
+
+        try:
+            await self._client.write_gatt_char(
+                HC_COMMAND_CHAR, encoded, response=True
+            )
+            response = await asyncio.wait_for(
+                future, timeout=self._chunk_timeout
+            )
+        except asyncio.TimeoutError:
+            self._hc_pending.pop(request_id, None)
+            return CommandResult(
+                False, "Timed out waiting for HardwareControl response."
+            )
+        except Exception as exc:
+            self._hc_pending.pop(request_id, None)
+            return CommandResult(
+                False, f"HardwareControl request failed: {exc}"
+            )
+
+        if not response.get("ok", False):
+            return CommandResult(
+                False,
+                str(response.get("error", "unknown_error")),
+                raw=response,
+            )
+        return CommandResult(
+            True,
+            value=response.get("value"),
+            raw=response,
         )
-        print(f"GPIO config sent: {payload}")
 
-    async def set_pin(self, pin, value):
-        """Digital write to a GPIO pin."""
-        payload = f"set={pin}:{value}"
-        await self._client.write_gatt_char(
-            BA_CONTROL_CHAR, payload.encode(), response=True
-        )
-        print(f"GPIO write sent: {payload}")
-
-    async def get_pin(self, pin) -> int | None:
-        """Read a GPIO pin value."""
-        payload = f"get={pin}"
-        await self._client.write_gatt_char(
-            BA_CONTROL_CHAR, payload.encode(), response=True
-        )
-        await asyncio.sleep(0.05)
-        metadata = await self.read_gpio_metadata()
-        info = metadata["pins"].get(pin)
-        if info is None:
-            print(f"GPIO {pin}: N/A")
-            return None
-        print(f"GPIO {pin} ({info['type']}): {info['value']}")
-        return info["value"]
-
-    async def _read_gpio_raw(self) -> str:
-        """Read the raw BA02 status string."""
-        data = await self._client.read_gatt_char(BA_STATUS_CHAR)
-        return bytes(data).decode()
-
-    async def read_gpio_metadata(self) -> dict:
-        """Read GPIO/LED state with pin modes.
-
-        Returns:
-            {"led": "no_led", "pins": {1: {"value": 0, "type": "out"}}}
-        """
-        raw = await self._read_gpio_raw()
-        result = {"led": None, "pins": {}}
-        for item in raw.split(","):
-            item = item.strip()
-            if not item:
-                continue
-            if item.startswith("led="):
-                result["led"] = item[4:]
-                continue
-            fields = item.split(":")
-            if len(fields) < 3 or not fields[0].isdigit():
-                continue
-            pin = int(fields[0])
-            value = fields[1]
-            try:
-                value = int(value)
-            except ValueError:
-                pass
-            result["pins"][pin] = {"value": value, "type": fields[2]}
-        return result
-
-    async def read_gpio_state(self) -> dict:
-        """Read full GPIO/LED state (alias for read_gpio_metadata)."""
-        return await self.read_gpio_metadata()
-
-    async def set_led(self, color):
-        """Set NeoPixel LED color (if present)."""
-        color = color.lower()
-        if color not in VALID_LED_COLORS:
-            raise ValueError(f"Invalid LED color '{color}'. Valid: {', '.join(sorted(VALID_LED_COLORS))}")
-        payload = f"led={color}"
-        await self._client.write_gatt_char(
-            BA_CONTROL_CHAR, payload.encode(), response=True
-        )
-        print(f"LED sent: {payload}")
+    def drain_events(self) -> list[dict[str, Any]]:
+        """Return and clear pending HC02 events."""
+        events = list(self._hc_events)
+        self._hc_events.clear()
+        return events
 
     # ── Config ──────────────────────────────────────────────────
 

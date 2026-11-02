@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 load_dotenv()  # read .env into os.environ before any module imports env vars
 
 from camera_agent.agent_factory import create_agent
+from camera_agent.ble import BleSession
 from agent_harness.memory import MessageHistory
 
 
@@ -48,28 +49,41 @@ def _print_error(exc: Exception) -> None:
 
 
 async def main():
+    session = BleSession()
     agent = create_agent()
 
     print("Camera Agent")
     print("  Type 'exit' or 'quit' to stop.")
     print("  Ensure ApiBLE firmware is running on ESP32-S3.")
+    print("  BLE connects lazily on the first hardware command.")
     print()
 
-    while True:
-        try:
-            prompt = input("> ")
-        except (EOFError, KeyboardInterrupt):
-            print()
-            break
+    try:
+        while True:
+            try:
+                prompt = input("> ")
+            except (EOFError, KeyboardInterrupt):
+                print()
+                break
 
-        if prompt.lower() in ("exit", "quit", ""):
-            break
+            if prompt.lower() in ("exit", "quit", ""):
+                break
 
+            try:
+                result = await agent.run(
+                    prompt,
+                    MessageHistory(),
+                    "camera-session",
+                    deps=session,
+                )
+                _print_response(result.output)
+            except Exception as e:
+                _print_error(e)
+    finally:
         try:
-            result = await agent.run(prompt, MessageHistory(), "camera-session")
-            _print_response(result.output)
-        except Exception as e:
-            _print_error(e)
+            await session.close()
+        except Exception as exc:
+            print(f"Warning: could not close BLE session: {exc}")
 
 
 if __name__ == "__main__":

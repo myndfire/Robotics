@@ -197,8 +197,9 @@ repository.
 
 ## ApiBLE reference application
 
-ApiBLE combines three BLE modules on one shared server. Each module owns its BLE
-service, its persistence namespace, and (where needed) its FreeRTOS tasks.
+ApiBLE combines three BLE services on one shared server. HC00 routes structured
+GPIO commands to the GPIO backend; CA00 owns camera streaming; CF00 owns
+configuration. Each module keeps its persistence namespace and FreeRTOS tasks.
 
 ```mermaid
 flowchart TB
@@ -207,7 +208,7 @@ flowchart TB
 
     subgraph Modules["App-local BLE modules"]
         CAM["CameraBleModule<br/>CA00"]
-        GPIO["GpioBleModule<br/>BA00"]
+        HC["HardwareControlModule<br/>HC00"]
         CFG["ConfigBleModule<br/>CF00"]
     end
 
@@ -220,16 +221,17 @@ flowchart TB
 
     MAIN --> MGR
     MAIN --> CAM
-    MAIN --> GPIO
+    MAIN --> HC
     MAIN --> CFG
     MGR -->|"shared BLEServer"| CAM
-    MGR -->|"shared BLEServer"| GPIO
+    MGR -->|"shared BLEServer"| HC
     MGR -->|"shared BLEServer"| CFG
     MGR -->|"MTU callback"| CAM
 
     CAM --> CAMDRV
     CAM --> STORE
-    GPIO --> STORE
+    HC --> GPIOM["GpioModule<br/>pins + scheduler"]
+    GPIOM --> STORE
     CFG --> STORE
 
     SERIAL --> CFG
@@ -240,7 +242,7 @@ Module responsibilities:
 | Module | BLE service | Responsibility | NVS namespace |
 |---|---|---|---|
 | `CameraBleModule` | `CA00` | Capture, sensor settings, chunked JPEG delivery | `cam` |
-| `GpioBleModule` | `BA00` | Pin modes/read/write, optional NeoPixel | `gpio` |
+| `HardwareControlModule` / `GpioModule` | `HC00` | JSON GPIO control, timed sets, pin state | `gpio` |
 | `ConfigBleModule` | `CF00` | Typed key/value configuration + serial CLI | `cfg` |
 
 `ApiBleManager` creates the BLE server and configures advertising; modules
@@ -254,7 +256,8 @@ sequenceDiagram
     participant Main as main.cpp setup
     participant Mgr as ApiBleManager
     participant Cam as CameraBleModule
-    participant Gpio as GpioBleModule
+    participant HC as HardwareControlModule
+    participant Gpio as GpioModule
     participant Cfg as ConfigBleModule
     participant Stack as BLE stack
 
@@ -262,20 +265,22 @@ sequenceDiagram
     Mgr->>Stack: BLEDevice::init("ApiBLE")
     Mgr->>Stack: BLEDevice::createServer()
     Mgr->>Stack: BLEDevice::setMTU(517)
-    Main->>Mgr: setMtuCallback(cam.onMtuChanged)
+    Main->>Mgr: setMtuCallback(cam + hc)
 
     Main->>Cam: begin()
     Cam->>Cam: camera init, load NVS "cam"
     Cam->>Cam: spawn cam_task and cam_ble task
     Main->>Cam: attach(server)
 
-    Main->>Gpio: begin()
+    Main->>Gpio: begin(&scheduler, eventQueue)
     Gpio->>Gpio: load NVS "gpio", spawn gpio_task
-    Main->>Gpio: attach(server)
 
     Main->>Cfg: begin("cfg")
     Cfg->>Cfg: load registry, spawn cfg_task
     Main->>Cfg: attach(server)
+
+    Main->>HC: begin(&gpio, eventQueue)
+    Main->>HC: attach(server)
 
     Main->>Mgr: startAdvertising()
 
@@ -300,8 +305,9 @@ All services share one server and advertise as **ApiBLE**. UUID suffix
 | | `CA03` | Notify | Chunked JPEG; first chunk starts with a 4-byte little-endian total size |
 | | `CA04` | Read | Frame info JSON: `{"size":N,"w":W,"h":H,"q":Q}` |
 | | `CA05` | Read | Settings schema JSON |
-| `BA00` GPIO | `BA01` | Write | `pin=<n>:<out\|in\|ain>`, `set=<n>:<0\|1>`, `get=<n>`, `led=<color>` |
-| | `BA02` | Read | State: `led=<led>,<pin#>:<value>:<type>,...` e.g. `led=no_led,1:1:out` |
+| `HC00` Hardware | `AC01` | Write | JSON command, e.g. `{"id":43,"op":"gpio.set_timed","pin":14,"value":0,"duration_ms":5000,"final_value":1}` |
+| | `AC02` | Notify | JSON response and `gpio.final` events |
+| | `AC03` | Read | Capabilities JSON: protocol version and supported ops |
 | `CF00` Config | `CF01` | Write | `key=value,key=value,...` |
 | | `CF02` | Read | Full state string |
 | | `CF03` | Read | Schema: `key:type:default,...` |
@@ -319,9 +325,10 @@ flowchart LR
             CA05["CA05 read<br/>settings schema"]
         end
 
-        subgraph BA["BA00 GPIO"]
-            BA01["BA01 write<br/>pin · set · get · led"]
-            BA02["BA02 read<br/>state string"]
+        subgraph HC["HC00 HardwareControl"]
+            AC01["AC01 write<br/>JSON command"]
+            AC02["AC02 notify<br/>responses + events"]
+            AC03["AC03 read<br/>capabilities"]
         end
 
         subgraph CF["CF00 Config"]
@@ -336,8 +343,9 @@ flowchart LR
     CA03 --> HOST
     CA04 --> HOST
     CA05 --> HOST
-    HOST --> BA01
-    BA02 --> HOST
+    HOST --> AC01
+    AC02 --> HOST
+    AC03 --> HOST
     HOST --> CF01
     CF02 --> HOST
     CF03 --> HOST
@@ -450,24 +458,26 @@ Chunk sizing:
 
 ## GPIO pipeline
 
-`BA00` uses a command queue so BLE callbacks stay short. Reads (`get=`) are
-handled synchronously because they are fast and must return an up-to-date value.
+HC00 parses JSON commands and routes them to `GpioModule` through a request
+queue. The GPIO task owns pin state, NVS, and the result/event queues. Timed
+sets use `HardwareScheduler` (`esp_timer` one-shots); the timer callback only
+enqueues an internal final-transition request.
 
 ```mermaid
 flowchart LR
-    W["BA01 write<br/>key=value,..."] --> P["Parse pairs"]
-    P -->|"pin / set / led"| Q["gpio cmd queue<br/>depth 8"]
+    W["AC01 write<br/>JSON command"] --> P["HC task<br/>parse + validate"]
+    P --> Q["gpio request queue<br/>depth 8"]
     Q --> T["gpio_task<br/>Core 1"]
     T --> NVS["NVS namespace 'gpio'"]
-    T --> S["BA02 state"]
-    P -->|"get"| G["Synchronous read"]
-    G --> S
+    T --> R["result/event queues"]
+    R --> P
+    T --> SCH["HardwareScheduler<br/>esp_timer"]
+    SCH -->|"final transition"| Q
 ```
 
 Supported pin numbers on the ESP32-S3-CAM build are `1`, `14`, `40`, `41`, and
 `42`; `40/41/42` are strapping pins, so avoid external pull-downs at boot.
-NeoPixel support is compile-time optional via `HAS_NEOPIXEL` and is not enabled
-in the ApiBLE `platformio.ini`.
+The ApiBLE app does not enable NeoPixel support.
 
 ## Configuration pipeline
 
@@ -504,7 +514,8 @@ be reused as soon as the callback returns.
 |---|---:|---|---|---|---|
 | `commandQueue` | 4 | FIFO; producer drops when full | CA01 BLE callback | `cam_ble` (core 1) | Serialize normal and flash snapshot requests |
 | `frameQueue` | 1 | Overwrite under `frameMutex`; newest frame wins | `cam_task` (core 0) | `cam_ble` (core 1) | Keep the latest capture without a backlog |
-| `gpio cmd queue` | 8 | FIFO; producer waits when full | BA01 BLE callback | `gpio_task` (core 1) | Serialize pin/LED changes and NVS writes |
+| `gpio request queue` | 8 | FIFO; producer waits when full | HC00 task and timer final transition | `gpio_task` (core 1) | Serialize GPIO commands and NVS writes |
+| `gpio result/event queues` | 4 / 8 | FIFO | `gpio_task` | HC00 task | Correlate responses and deliver `gpio.final` events |
 | `cfg cmd queue` | 8 | FIFO; producer waits when full | CF01 BLE callback and USB-CDC CLI | `cfg_task` (core 1) | Serialize configuration and NVS writes |
 
 ### Latest-value vs command queues
@@ -532,18 +543,17 @@ work. The tradeoff is that a full queue blocks the producer, including the BLE
 callback, until the worker drains an item. With eight slots and short,
 user-driven commands, that wait is normally brief.
 
-`gpio_task` receives with a 100 ms timeout, applies each command, saves state to
-NVS, and refreshes BA02. `cfg_task` uses the same timeout, infers or registers
+`gpio_task` blocks on its request queue, applies each command, saves state to
+NVS, and posts results/events to the HC00 task. `cfg_task` uses a 100 ms timeout, infers or registers
 key types, writes values to NVS, and refreshes CF02/CF03. BLE writes and serial
 CLI input share the config queue, so both paths are serialized through one
 worker.
 
 ### Bypass paths
 
-Not every operation is queued. BA01 `get=` is handled synchronously because it is
-a fast read and BA02 must reflect the value immediately. CA02 settings and
-`flash_on`/`flash_off` run directly in the BLE callback because they are short
-state updates. `snapshot` and `flash_snapshot` are enqueued to `cam_ble`;
+All HC00 GPIO operations are serialized through the GPIO request queue. CA02
+settings and `flash_on`/`flash_off` run directly in the BLE callback because
+they are short state updates. `snapshot` and `flash_snapshot` are enqueued to `cam_ble`;
 `flash_snapshot` owns the flash-on, warmup, frame-copy, and flash-off sequence.
 On the serial path, `show` is handled synchronously while `clear` is enqueued.
 
@@ -557,7 +567,8 @@ topology is shown in [Concurrency and resources](#concurrency-and-resources).
 |---|---:|---:|---:|---|---|
 | `cam_task` | 0 | 1 | 4096 B | `CameraBleModule` | Continuous capture (~20 FPS) into a depth-1 queue |
 | `cam_ble` | 1 | 2 | 8192 B | `CameraBleModule` | Snapshot + flash-snapshot delivery, chunked BLE notifications |
-| `gpio_task` | 1 | 2 | 4096 B | `GpioBleModule` | Drains GPIO command queue, persists state |
+| `gpio_task` | 1 | 2 | 4096 B | `GpioModule` | Drains GPIO requests, persists state, posts results/events |
+| `hc_task` | 1 | 2 | 8192 B | `HardwareControlModule` | Parses HC00 JSON, routes GPIO ops, sends responses/events |
 | `cfg_task` | 1 | 2 | 4096 B | `ConfigBleModule` | Drains config queue, updates NVS/state/schema |
 | Arduino `loop()` | 1 | default | — | framework | Polls `ConfigBleModule::handleSerial()` every 100 ms |
 
@@ -603,18 +614,18 @@ flowchart TB
     LOOP --> CQ
     CQ --> CFGT
     BLET -->|"CA03"| BLE
-    GPIOT -->|"BA02"| BLE
+    GPIOT -->|"HC02 via HC task"| BLE
     CFGT -->|"CF02 / CF03"| BLE
 ```
 
 ## Persistence map
 
-All three modules use `StorageController` over ESP32 NVS.
+The camera, GPIO, and config backends use `StorageController` over ESP32 NVS. HC00 itself has no persistence.
 
 | Namespace | Owner | Keys |
 |---|---|---|
 | `cam` | `CameraBleModule` | `quality`, `brightness`, `contrast`, `saturation`, `effect`, `vflip`, `hflip`, `aec`, `shutter`, `gain`, `flash_gain`, `flash_shutter`, `chunk_size`, `chunk_delay_ms`, `ble_mtu` |
-| `gpio` | `GpioBleModule` | `pins` (serialized `num:mode:value;...`), plus `led_pin` / `led_type` when NeoPixel is compiled in |
+| `gpio` | `GpioModule` | `pins` (serialized `num:mode:value;...`) |
 | `cfg` | `ConfigBleModule` | `__registry` (type registry) plus up to 16 user keys |
 
 Settings are loaded during `begin()` and saved on every change, so BLE and serial
@@ -666,7 +677,9 @@ Adding a flashable app:
 | `apps/ApiBLE/src/main.cpp` | Object construction, `setup()`, serial poll in `loop()` |
 | `apps/ApiBLE/src/ApiBleManager.h/.cpp` | BLE stack init, shared server, MTU, advertising |
 | `apps/ApiBLE/src/CameraBleModule.h/.cpp` | CA00 service, camera settings, tasks, chunked JPEG |
-| `apps/ApiBLE/src/GpioBleModule.h/.cpp` | BA00 service, pin/LED commands, GPIO NVS |
+| `apps/ApiBLE/src/HardwareControlModule.h/.cpp` | HC00 JSON command/response/capabilities service |
+| `apps/ApiBLE/src/GpioModule.h/.cpp` | GPIO backend, pin state, timed sets, GPIO NVS |
+| `apps/ApiBLE/src/HardwareScheduler.h/.cpp` | One-shot esp_timer scheduler |
 | `apps/ApiBLE/src/ConfigBleModule.h/.cpp` | CF00 service, typed registry, NVS, serial CLI |
 | `device_drivers/CameraController/` | OV2640/OV3660 capture, sensor settings, frame buffers |
 | `device_drivers/StorageController/` | NVS key/value CRUD wrapper |

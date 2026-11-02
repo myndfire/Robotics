@@ -29,12 +29,12 @@ Robotics/
 │   │   ├── CameraWebServer/   → WiFi HTTP camera server
 │   │   └── ...
 │   └── apps/                  ← Flashable firmware images
-│       ├── ApiBLE/            → Unified BLE app: Camera + GPIO + Config
+│       ├── ApiBLE/            → Unified BLE app: HardwareControl + Camera + Config
 │       └── ...
 │
 ├── python-libs/               ← Host-side Python library
 │   └── embedded_system_services/
-│       └── api_ble/           → ApiBleClient (BLE, unified Camera + GPIO + Config)
+│       └── api_ble/           → ApiBleClient (BLE, unified HardwareControl + Camera + Config)
 │
 ├── test/
 │   └── host/                  ← Integration tests
@@ -43,11 +43,13 @@ Robotics/
 └── camera_agent/              ← AI agent (natural language control)
     ├── src/camera_agent/
     │   ├── main.py            → CLI entry point
-    │   ├── agent_factory.py   → ManagedAgent with camera tools
-    │   ├── tools/             → Agent tools (capture, describe)
+    │   ├── agent_factory.py   → ManagedAgent with camera + GPIO tools
+    │   ├── ble.py             → Persistent BleSession (lazy connect + reconnect)
+    │   ├── tools/             → Agent tools (capture, describe, GPIO)
     │   │   ├── _debug.py      → Shared logging decorator
     │   │   ├── capture.py     → BLE camera capture tool
-    │   │   └── describe.py    → Vision model description tool
+    │   │   ├── describe.py    → Vision model description tool
+    │   │   └── gpio.py        → GPIO pin/device control + timed-set tools
     │   └── vision.py          → Vision agent (Qwen3-VL via ManagedAgent)
     ├── README.md
     └── .env.example
@@ -75,7 +77,7 @@ uv tool install platformio==6.1.19
 ### 3. Flash firmware
 
 ```bash
-# Unified BLE app: Camera + GPIO + Config (nulllaborg ESP32-S3 CAM)
+# Unified BLE app: HardwareControl + Camera + Config (nulllaborg ESP32-S3 CAM)
 cd firmware/apps/ApiBLE
 pio run --target upload
 ```
@@ -111,7 +113,7 @@ uv run python -m camera_agent.main
 | **Host tests** | Python | `test/host/` | Laptop | Integration tests against real hardware |
 | **AI Agent** | Python | `camera_agent/` | Laptop | LLM-powered natural language control |
 
-Only an **app image** runs on the device. Drivers and services are libraries compiled into an app at build time — they are never flashed or run standalone. The default `ApiBLE` app is self-contained: its Camera (CA00), GPIO (BA00), and Config (CF00) modules live in `firmware/apps/ApiBLE/src`, and it does not link any library from `firmware/services/`.
+Only an **app image** runs on the device. Drivers and services are libraries compiled into an app at build time — they are never flashed or run standalone. The default `ApiBLE` app is self-contained: its HardwareControl (HC00), Camera (CA00), and Config (CF00) modules live in `firmware/apps/ApiBLE/src`, and it does not link any library from `firmware/services/`.
 
 | App | Services used |
 |---|---|
@@ -133,20 +135,26 @@ camera_agent (Python)
               └─ bleak (BLE GATT)
                    └─ ApiBLE (ESP32 firmware)
                         ├─ CameraBleModule → CameraController → OV2640 sensor
-                        ├─ GpioBleModule → StorageController → NVS
+                        ├─ HardwareControlModule → GpioModule → HardwareScheduler → GPIO pins
                         └─ ConfigBleModule → StorageController → NVS
                         
 camera_agent (Python)
     └─ camera_agent.tools.describe_picture
          └─ camera_agent.vision.describe_image
               └─ ManagedAgent + Qwen3-VL (vLLM)
+
+camera_agent (Python)
+    └─ camera_agent.tools.set_pin_timed / set_device_timed / set_device / configure_pin / set_pin / read_pin
+         └─ ApiBleClient (HC00 HardwareControl)
+              └─ bleak (BLE GATT)
+                   └─ ApiBLE → HardwareControlModule → GpioModule → HardwareScheduler → GPIO pins → motor/relay
               
 test/host/test_api_ble.py (Python)
     └─ ApiBleClient
          └─ bleak (BLE GATT)
               └─ ApiBLE (ESP32 firmware)
                    ├─ CameraBleModule → CameraController → OV2640
-                   ├─ GpioBleModule → GPIO pins
+                   ├─ HardwareControlModule → GpioModule → GPIO pins
                    └─ ConfigBleModule → StorageController → NVS
 ```
 
@@ -163,6 +171,14 @@ test/host/test_api_ble.py (Python)
 ### Why two agents in camera_agent?
 
 The conversational agent decides when to capture/describe and calls tools. A separate vision agent receives the JPEG pixels, so image descriptions never depend on the text model guessing. Both roles default to the multimodal `Qwen3-VL-4B-Instruct-4bit` served by vLLM, but the vision agent can be pointed at a different endpoint or model via `CAMERA_AGENT_VISION_*`.
+
+### Why a persistent BLE session?
+
+The CLI creates one `BleSession` and passes it to every agent run as dependencies. Camera and GPIO tools share one connection, so commands do not rescan or reconnect per call. A lock serializes BLE operations, tool calls run sequentially, and the session reconnects after a drop or closes on exit.
+
+### Why no separate GPIO agent?
+
+GPIO control is deterministic BLE commands plus validation, so the conversational agent calls `set_device`, `set_device_timed`, `set_pin`, `set_pin_timed`, `configure_pin`, and `read_pin` directly. Timed actions are executed by the ESP32 with `esp_timer`; the host schedules and returns. A specialist agent would add an LLM round-trip and another failure point without adding capability. Named devices such as `motor` are mapped to pins in `CAMERA_AGENT_GPIO_DEVICES`.
 
 ### Why separate device drivers and services?
 
@@ -200,7 +216,7 @@ from embedded_system_services import ApiBleClient
 | `camera_agent/README.md` | Natural language camera agent: architecture, setup, usage, troubleshooting |
 | `test/host/README.md` | Integration tests for all firmware services: BLE camera, GPIO, serial config |
 | [`firmware/ARCHITECTURE.md`](firmware/ARCHITECTURE.md) | Firmware platform architecture and ApiBLE design (BLE, camera, GPIO, config) |
-| `firmware/apps/ApiBLE/README.md` | Unified BLE app: Camera + GPIO + Config |
+| `firmware/apps/ApiBLE/README.md` | Unified BLE app: HardwareControl + Camera + Config |
 | `firmware/apps/README.md` | All flashable firmware apps |
 | `firmware/services/README.md` | Reusable firmware services |
 | `AGENTS.md` | Agent conventions: build steps, test procedures, code style |

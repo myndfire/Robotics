@@ -48,7 +48,7 @@ uv sync --reinstall-package embedded-system-services
 
 ## ApiBLE Test Script (`test_api_ble.py`)
 
-Unified test client for the **ApiBLE** firmware app. Communicates with a **nulllaborg ESP32-S3 CAM** board running the unified BLE firmware that combines Camera (CA00), GPIO (BA00), and Config (CF00) services.
+Unified test client for the **ApiBLE** firmware app. Communicates with a **nulllaborg ESP32-S3 CAM** board running the unified BLE firmware that combines HardwareControl (HC00), Camera (CA00), and Config (CF00) services.
 
 The ESP32 advertises as **"ApiBLE"**.
 
@@ -81,12 +81,12 @@ uv run python test_api_ble.py --chunk-delay-ms 2      # ms between JPEG notify c
 uv run python test_api_ble.py --chunk-size 240        # fixed chunk bytes; 0 = auto from MTU
 uv run python test_api_ble.py --ble-mtu 517           # local ATT MTU cap (23-517)
 
-# GPIO
+# GPIO (HC00)
 uv run python test_api_ble.py --pin 1:out             # configure pin 1 as output
 uv run python test_api_ble.py --set-pin 1:1           # pin 1 HIGH
 uv run python test_api_ble.py --get-pin 14            # read pin 14
-uv run python test_api_ble.py --led red               # set LED color
 uv run python test_api_ble.py --gpio-state            # read full GPIO state
+uv run python test_api_ble.py --gpio-timed 14:0:5000:1 --wait 6  # low 5s then high
 
 # Config
 uv run python test_api_ble.py --config tenant_id=abc,user_id=xyz
@@ -107,14 +107,17 @@ uv run python test_api_ble.py --clear-config          # clear all config
 | CA04 | `0000CA04-...` | Read | Frame info JSON: `{"size":N,"w":W,"h":H,"q":Q}` |
 | CA05 | `0000CA05-...` | Read | Valid settings schema JSON |
 
-#### GPIO Service (BA00)
+#### HardwareControl Service (HC00)
 
 | Char | UUID | Properties | Purpose |
 |---|---|---|---|
-| BA01 | `0000BA01-...` | Write | Commands: `pin=1:out`, `set=1:1`, `get=14`, `led=red` |
-| BA02 | `0000BA02-...` | Read | Status: `led=no_led,1:1:out,14:512:ain,...` |
+| AC01 | `0000AC01-...` | Write | JSON command, e.g. `{"id":43,"op":"gpio.set_timed","pin":14,"value":0,"duration_ms":5000,"final_value":1}` |
+| AC02 | `0000AC02-...` | Notify | JSON response and `gpio.final` events |
+| AC03 | `0000AC03-...` | Read | JSON capabilities and protocol version |
 
 Supported pins on ESP32-S3-CAM: **1, 14, 40, 41, 42** (40/41/42 are strapping pins — avoid external pull-down at boot).
+
+HC00 requires a negotiated MTU large enough for the JSON command. The test client prints `HardwareControl unavailable` if the firmware does not expose HC00.
 
 #### Config Service (CF00)
 
@@ -195,7 +198,7 @@ Valid `size` values: `96x96`, `QQVGA`, `QCIF`, `HQVGA`, `240x240`, `QVGA` (defau
 Host Python (test_api_ble.py)
     └─ ApiBleClient ── bleak ── BLE radio
          └─ ApiBLE firmware (ESP32-S3)
-              ├─ CameraBleModule  → CameraController → OV2640 sensor
-              ├─ GpioBleModule    → StorageController → NVS
-              └─ ConfigBleModule  → StorageController → NVS
+              ├─ CameraBleModule      → CameraController → OV2640 sensor
+              ├─ HardwareControlModule → GpioModule → HardwareScheduler → GPIO pins
+              └─ ConfigBleModule      → StorageController → NVS
 ```
