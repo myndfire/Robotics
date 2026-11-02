@@ -1,0 +1,10 @@
+{
+  "name": "MicrophoneController",
+  "version": "1.0.0",
+  "description": "INMP441 I2S microphone driver — master RX on ESP32-S3, 16-bit PCM output from 24-bit left-justified samples, configurable pins and sample rate. Uses the ESP-IDF legacy I2S driver bundled with Arduino-ESP32.",
+  "authors": {
+    "name": "MoistureMonitorAgent"
+  },
+  "frameworks": "arduino",
+  "platforms": "espressif32"
+}

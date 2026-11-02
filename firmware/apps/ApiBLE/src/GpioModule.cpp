@@ -12,6 +12,18 @@ bool fail(GpioModule::Result& result, const char* error) {
 
 GpioModule::GpioModule() {}
 
+void GpioModule::reservePin(uint8_t pin) {
+    if (_isReserved(pin) || _reservedCount >= MAX_RESERVED_PINS) return;
+    _reservedPins[_reservedCount++] = pin;
+}
+
+bool GpioModule::_isReserved(uint8_t pin) const {
+    for (uint8_t i = 0; i < _reservedCount; i++) {
+        if (_reservedPins[i] == pin) return true;
+    }
+    return false;
+}
+
 bool GpioModule::begin(HardwareScheduler* scheduler, QueueHandle_t event_queue) {
     _scheduler = scheduler;
     _eventQueue = event_queue;
@@ -83,6 +95,11 @@ void GpioModule::_loadState() {
                 uint8_t num = entry.substring(0, colon1).toInt();
                 uint8_t mode = entry.substring(colon1 + 1, colon2).toInt();
                 uint16_t val = entry.substring(colon2 + 1).toInt();
+
+                if (_isReserved(num)) {
+                    start = semi + 1;
+                    continue;
+                }
 
                 if (_pinCount < MAX_PINS) {
                     GpioPin pin{};
@@ -221,6 +238,7 @@ bool GpioModule::_handleRequest(const Request& request, Result& result) {
 }
 
 bool GpioModule::_handleSet(const Request& request, Result& result) {
+    if (_isReserved(request.pin)) return fail(result, "pin_reserved");
     if (request.value != 0 && request.value != 1) {
         return fail(result, "invalid_value");
     }
@@ -240,6 +258,7 @@ bool GpioModule::_handleSet(const Request& request, Result& result) {
 }
 
 bool GpioModule::_handleGet(const Request& request, Result& result) {
+    if (_isReserved(request.pin)) return fail(result, "pin_reserved");
     GpioPin* pin = _findPin(request.pin);
     if (!pin || pin->mode == 0) return fail(result, "not_configured");
 
@@ -258,6 +277,7 @@ bool GpioModule::_handleGet(const Request& request, Result& result) {
 }
 
 bool GpioModule::_handleSetMode(const Request& request, Result& result) {
+    if (_isReserved(request.pin)) return fail(result, "pin_reserved");
     uint8_t mode = 0;
     if (strcmp(request.mode, "out") == 0) mode = 1;
     else if (strcmp(request.mode, "in") == 0) mode = 2;
@@ -287,6 +307,7 @@ bool GpioModule::_handleSetMode(const Request& request, Result& result) {
 }
 
 bool GpioModule::_handleSetTimed(const Request& request, Result& result) {
+    if (_isReserved(request.pin)) return fail(result, "pin_reserved");
     if (request.value != 0 && request.value != 1) {
         return fail(result, "invalid_value");
     }

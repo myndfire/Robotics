@@ -48,7 +48,7 @@ uv sync --reinstall-package embedded-system-services
 
 ## ApiBLE Test Script (`test_api_ble.py`)
 
-Unified test client for the **ApiBLE** firmware app. Communicates with a **nulllaborg ESP32-S3 CAM** board running the unified BLE firmware that combines HardwareControl (HC00), Camera (CA00), and Config (CF00) services.
+Unified test client for the **ApiBLE** firmware app. Communicates with a **nulllaborg ESP32-S3 CAM** board running the unified BLE firmware that combines HardwareControl (HC00), Camera (CA00), Microphone (AA00), and Config (CF00) services.
 
 The ESP32 advertises as **"ApiBLE"**.
 
@@ -81,6 +81,14 @@ uv run python test_api_ble.py --chunk-delay-ms 2      # ms between JPEG notify c
 uv run python test_api_ble.py --chunk-size 240        # fixed chunk bytes; 0 = auto from MTU
 uv run python test_api_ble.py --ble-mtu 517           # local ATT MTU cap (23-517)
 
+# Microphone (AA00)
+uv run python test_api_ble.py --record test.wav        # record using firmware duration
+uv run python test_api_ble.py --record-ms 2000 --record test.wav
+uv run python test_api_ble.py --mic-settings           # read microphone settings
+uv run python test_api_ble.py --set-mic gain=200       # change microphone setting
+uv run python test_api_ble.py --mic-params             # valid microphone schema
+uv run python test_api_ble.py --mic-info               # last recording metadata
+
 # GPIO (HC00)
 uv run python test_api_ble.py --pin 1:out             # configure pin 1 as output
 uv run python test_api_ble.py --set-pin 1:1           # pin 1 HIGH
@@ -107,6 +115,21 @@ uv run python test_api_ble.py --clear-config          # clear all config
 | CA04 | `0000CA04-...` | Read | Frame info JSON: `{"size":N,"w":W,"h":H,"q":Q}` |
 | CA05 | `0000CA05-...` | Read | Valid settings schema JSON |
 
+#### Microphone Service (AA00)
+
+| Char | UUID | Properties | Purpose |
+|---|---|---|---|
+| AA01 | `0000AA01-...` | Write | `record`, `record:<ms>`, `stop` |
+| AA02 | `0000AA02-...` | Write+Read | Settings string (`sample_rate=16000,gain=400,...`) |
+| AA03 | `0000AA03-...` | Notify | Chunked WAV (chunk_size-byte chunks, 4-byte LE size header) |
+| AA04 | `0000AA04-...` | Read | Recording info JSON: `{"size":N,"rate":R,"duration_ms":D,...}` |
+| AA05 | `0000AA05-...` | Read | Valid settings schema JSON |
+
+Recording settings are persisted in NVS namespace `"mic"`: `sample_rate` (default
+16000), `duration_ms` (default 3000, max 30000), `gain` (percent, default 400),
+`chunk_size` (0 = auto from MTU), and `chunk_delay_ms` (default 8). The firmware
+applies a 100 Hz high-pass filter to remove DC drift and low-frequency rumble.
+
 #### HardwareControl Service (HC00)
 
 | Char | UUID | Properties | Purpose |
@@ -115,7 +138,7 @@ uv run python test_api_ble.py --clear-config          # clear all config
 | AC02 | `0000AC02-...` | Notify | JSON response and `gpio.final` events |
 | AC03 | `0000AC03-...` | Read | JSON capabilities and protocol version |
 
-Supported pins on ESP32-S3-CAM: **1, 14, 40, 41, 42** (40/41/42 are strapping pins — avoid external pull-down at boot).
+Supported GPIO pins on ESP32-S3-CAM: **1** and **40** (40 is shared with TF-card DAT0). GPIO **14, 41, 42** are reserved for the INMP441 I2S bus in ApiBLE and reject GPIO commands with `pin_reserved`.
 
 HC00 requires a negotiated MTU large enough for the JSON command. The test client prints `HardwareControl unavailable` if the firmware does not expose HC00.
 
@@ -145,7 +168,11 @@ Example — enable a large MTU and drop the inter-chunk delay:
 uv run python test_api_ble.py --ble-mtu 517 --chunk-delay-ms 2
 ```
 
-The client logs the negotiated ATT MTU on connect (`Connected: ... (ATT MTU: 247)`), and the firmware prints the computed chunk size to serial (`CAM BLE: negotiated MTU=... chunk_size=...`). Compare snapshot timing before/after:
+The client logs the negotiated ATT MTU on connect (`Connected: ... (ATT MTU: 247)`), and the firmware prints the computed chunk size to serial (`CAM BLE: negotiated MTU=... chunk_size=...`). Audio transfers use the same MTU and print `MIC BLE: negotiated MTU=... chunk_size=...`.
+
+Microphone clips have their own persisted `chunk_size` and `chunk_delay_ms` in the NVS `"mic"` namespace. Tune them with `--set-mic chunk_delay_ms=2` or `--set-mic chunk_size=240`.
+
+Compare snapshot timing before/after:
 
 ```bash
 time uv run python test_api_ble.py --snapshot
@@ -199,6 +226,7 @@ Host Python (test_api_ble.py)
     └─ ApiBleClient ── bleak ── BLE radio
          └─ ApiBLE firmware (ESP32-S3)
               ├─ CameraBleModule      → CameraController → OV2640 sensor
+              ├─ MicrophoneBleModule  → MicrophoneController → INMP441
               ├─ HardwareControlModule → GpioModule → HardwareScheduler → GPIO pins
               └─ ConfigBleModule      → StorageController → NVS
 ```

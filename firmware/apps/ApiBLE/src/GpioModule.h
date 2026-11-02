@@ -65,8 +65,12 @@ public:
     bool begin(HardwareScheduler* scheduler, QueueHandle_t event_queue);
     bool execute(const Request& request, Result& result, uint32_t timeout_ms);
 
+    /* Prevent GPIO operations from touching a pin owned by another peripheral. */
+    void reservePin(uint8_t pin);
+
 private:
     static const uint8_t REQUEST_QUEUE_DEPTH = 16;
+    static const uint8_t MAX_RESERVED_PINS = 8;
     static const uint8_t RESULT_QUEUE_DEPTH = 4;
     static const uint16_t TASK_STACK = 4096;
     static const uint8_t TASK_PRIO = 2;
@@ -85,7 +89,11 @@ private:
         uint8_t index{0};
     };
 
+    bool _isReserved(uint8_t pin) const;
+
     StorageController _store;
+    uint8_t _reservedPins[MAX_RESERVED_PINS]{};
+    uint8_t _reservedCount{0};
     QueueHandle_t _requestQueue{nullptr};
     QueueHandle_t _resultQueue{nullptr};
     QueueHandle_t _eventQueue{nullptr};

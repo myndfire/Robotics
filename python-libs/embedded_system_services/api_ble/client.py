@@ -5,12 +5,14 @@ Communicates with an ESP32-S3 running the ApiBLE app over BLE.
 Provides access to:
   - HardwareControl (HC00) — structured JSON GPIO control
   - Camera          (CA00) — snapshots, flash snapshots, settings, chunked JPEG
+  - Microphone      (AA00) — WAV clip recording, settings, chunked audio
   - Config          (CF00) — extensible typed NVS configuration
 
 Protocol:
     Service UUIDs:
       Hardware HC00: 0000AC00-0000-1000-8000-00805F9B34FB
       Camera   CA00: 0000CA00-0000-1000-8000-00805F9B34FB
+      Microphone AA00: 0000AA00-0000-1000-8000-00805F9B34FB
       Config   CF00: 0000CF00-0000-1000-8000-00805F9B34FB
 
     HardwareControl characteristics:
@@ -24,6 +26,13 @@ Protocol:
       CA03 Notify — chunked JPEG (chunk_size-byte chunks, 4-byte LE header; auto-sized from negotiated MTU)
       CA04 Read   — frame info JSON
       CA05 Read   — settings params schema
+
+    Microphone characteristics:
+      AA01 Write  — "record", "record:<ms>", "stop"
+      AA02 Write+Read — settings string
+      AA03 Notify — chunked WAV (4-byte LE header; auto-sized from MTU)
+      AA04 Read   — recording info JSON
+      AA05 Read   — settings params schema
 
     Config characteristics:
       CF01 Write  — "key=val,key=val,..."
@@ -50,9 +59,10 @@ except ImportError:
 
 # ── Service UUIDs ──────────────────────────────────────────────────────────
 
-HARDWARE_SERVICE_UUID = "0000ac00-0000-1000-8000-00805f9b34fb"
-CAMERA_SERVICE_UUID   = "0000ca00-0000-1000-8000-00805f9b34fb"
-CONFIG_SERVICE_UUID   = "0000cf00-0000-1000-8000-00805f9b34fb"
+HARDWARE_SERVICE_UUID   = "0000ac00-0000-1000-8000-00805f9b34fb"
+CAMERA_SERVICE_UUID     = "0000ca00-0000-1000-8000-00805f9b34fb"
+MICROPHONE_SERVICE_UUID = "0000aa00-0000-1000-8000-00805f9b34fb"
+CONFIG_SERVICE_UUID     = "0000cf00-0000-1000-8000-00805f9b34fb"
 
 # HardwareControl
 HC_COMMAND_CHAR      = "0000ac01-0000-1000-8000-00805f9b34fb"
@@ -69,6 +79,17 @@ CA_PARAMS_CHAR    = "0000ca05-0000-1000-8000-00805f9b34fb"
 # Camera commands
 CA_CMD_SNAPSHOT       = b"snapshot"
 CA_CMD_FLASH_SNAPSHOT = b"flash_snapshot"
+
+# Microphone
+MC_CONTROL_CHAR  = "0000aa01-0000-1000-8000-00805f9b34fb"
+MC_SETTINGS_CHAR = "0000aa02-0000-1000-8000-00805f9b34fb"
+MC_AUDIO_CHAR    = "0000aa03-0000-1000-8000-00805f9b34fb"
+MC_INFO_CHAR     = "0000aa04-0000-1000-8000-00805f9b34fb"
+MC_PARAMS_CHAR   = "0000aa05-0000-1000-8000-00805f9b34fb"
+
+# Microphone commands
+MC_CMD_RECORD = b"record"
+MC_CMD_STOP   = b"stop"
 
 # Config
 CF_CONTROL_CHAR   = "0000cf01-0000-1000-8000-00805f9b34fb"
@@ -135,7 +156,7 @@ class GpioController:
 
 
 class ApiBleClient:
-    """Unified BLE client for ApiBLE firmware (HardwareControl + Camera + Config)."""
+    """Unified BLE client for ApiBLE firmware (HardwareControl + Camera + Microphone + Config)."""
 
     def __init__(self, device_name="ApiBLE", timeout=10.0, chunk_timeout=5.0):
         self._device_name = device_name
@@ -146,6 +167,11 @@ class ApiBleClient:
         self._frame_chunks = []
         self._frame_total = 0
         self._frame_event = None
+
+        self._audio_chunks = []
+        self._audio_total = 0
+        self._audio_event = None
+        self._mic_available = False
 
         self._hc_available = False
         self._hc_mtu = 0
@@ -205,6 +231,15 @@ class ApiBleClient:
         self._frame_event = asyncio.Event()
         await self._client.start_notify(CA_FRAME_CHAR, self._on_frame_notify)
 
+        # Subscribe to microphone audio notifications
+        self._audio_event = asyncio.Event()
+        try:
+            await self._client.start_notify(MC_AUDIO_CHAR, self._on_audio_notify)
+            self._mic_available = True
+        except Exception as exc:
+            self._mic_available = False
+            print(f"Microphone unavailable: {exc}")
+
         self._hc_mtu = getattr(self._client, "mtu_size", 0) or 0
         self._hc_pending.clear()
         self._hc_events.clear()
@@ -248,7 +283,7 @@ class ApiBleClient:
         client = self._client
         if client is not None:
             if getattr(client, "is_connected", False):
-                for char in (CA_FRAME_CHAR, HC_RESPONSE_CHAR):
+                for char in (CA_FRAME_CHAR, MC_AUDIO_CHAR, HC_RESPONSE_CHAR):
                     try:
                         await client.stop_notify(char)
                     except Exception:
@@ -262,6 +297,7 @@ class ApiBleClient:
                 future.set_exception(RuntimeError("BLE disconnected"))
         self._hc_pending.clear()
         self._hc_available = False
+        self._mic_available = False
         self.capabilities = None
 
     # ── Camera: Frame chunk reception ───────────────────────────
@@ -279,6 +315,20 @@ class ApiBleClient:
         total = sum(len(c) for c in self._frame_chunks)
         if total >= self._frame_total:
             self._frame_event.set()
+
+    def _on_audio_notify(self, sender, data):
+        """Reassemble chunked WAV clips from BLE notifications."""
+        if self._audio_total == 0:
+            if len(data) < 4:
+                return
+            self._audio_total = struct.unpack("<I", data[:4])[0]
+            self._audio_chunks = [data[4:]]
+        else:
+            self._audio_chunks.append(data)
+
+        total = sum(len(c) for c in self._audio_chunks)
+        if total >= self._audio_total and self._audio_event is not None:
+            self._audio_event.set()
 
     async def _request_frame(self, command: bytes) -> bytes:
         """Send one camera command and return the assembled JPEG."""
@@ -375,6 +425,113 @@ class ApiBleClient:
             return json.loads(bytes(raw).decode())
         except Exception as e:
             print(f"Error reading params: {e}")
+            return {}
+
+    # ── Microphone: Recording ──────────────────────────────────
+
+    async def record_audio(
+        self,
+        output_path="recording.wav",
+        duration_ms=None,
+        timeout=None,
+    ):
+        """Record a WAV clip and save it to disk."""
+        if not self.is_connected:
+            raise RuntimeError("Not connected")
+        if not self._mic_available:
+            raise RuntimeError(
+                "Microphone service unavailable; reflash ApiBLE firmware."
+            )
+        if duration_ms is not None and duration_ms <= 0:
+            raise ValueError("duration_ms must be positive")
+
+        if duration_ms is None:
+            command = MC_CMD_RECORD
+            settings = await self.get_microphone_settings()
+            try:
+                expected_sec = max(
+                    1.0, int(settings.get("duration_ms", 3000)) / 1000.0
+                )
+            except (TypeError, ValueError):
+                expected_sec = 3.0
+        else:
+            command = f"record:{int(duration_ms)}".encode()
+            expected_sec = duration_ms / 1000.0
+
+        self._audio_total = 0
+        self._audio_chunks = []
+        if self._audio_event is not None:
+            self._audio_event.clear()
+
+        await self._client.write_gatt_char(
+            MC_CONTROL_CHAR, command, response=True
+        )
+
+        if timeout is None:
+            timeout = max(self._chunk_timeout, expected_sec * 4.0 + 15.0)
+
+        try:
+            await asyncio.wait_for(self._audio_event.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            name = command.decode(errors="replace")
+            raise RuntimeError(f"Timed out waiting for audio after '{name}'")
+
+        data = b"".join(self._audio_chunks)[: self._audio_total]
+        self._save_frame(output_path, data)
+        print(f"Audio saved: {output_path} ({len(data)} bytes)")
+        return await self.get_microphone_info()
+
+    async def stop_recording(self):
+        """Stop an in-progress recording; captured audio is still sent."""
+        if not self._mic_available:
+            raise RuntimeError(
+                "Microphone service unavailable; reflash ApiBLE firmware."
+            )
+        await self._client.write_gatt_char(
+            MC_CONTROL_CHAR, MC_CMD_STOP, response=True
+        )
+
+    # ── Microphone: Settings ───────────────────────────────────
+
+    async def get_microphone_settings(self) -> dict:
+        """Read current microphone settings."""
+        try:
+            raw = await self._client.read_gatt_char(MC_SETTINGS_CHAR)
+            text = bytes(raw).decode()
+            settings = {}
+            for pair in text.split(","):
+                if "=" in pair:
+                    k, v = pair.split("=", 1)
+                    settings[k.strip()] = v.strip()
+            return settings
+        except Exception as e:
+            print(f"Error reading microphone settings: {e}")
+            return {}
+
+    async def set_microphone_settings(self, **settings):
+        """Update microphone settings."""
+        payload = ",".join(f"{k}={v}" for k, v in settings.items())
+        await self._client.write_gatt_char(
+            MC_SETTINGS_CHAR, payload.encode(), response=True
+        )
+        print(f"Microphone settings sent: {payload}")
+
+    async def get_microphone_params(self) -> dict:
+        """Get valid microphone setting keys, types, and ranges."""
+        try:
+            raw = await self._client.read_gatt_char(MC_PARAMS_CHAR)
+            return json.loads(bytes(raw).decode())
+        except Exception as e:
+            print(f"Error reading microphone params: {e}")
+            return {}
+
+    async def get_microphone_info(self) -> dict:
+        """Read AA04 recording metadata."""
+        try:
+            raw = await self._client.read_gatt_char(MC_INFO_CHAR)
+            return json.loads(bytes(raw).decode())
+        except Exception as e:
+            print(f"Error reading microphone info: {e}")
             return {}
 
     # ── HardwareControl ────────────────────────────────────────

@@ -20,6 +20,7 @@ Robotics/
 ├── firmware/                  ← Firmware libraries and flashable apps
 │   ├── device_drivers/        ← Hardware abstraction libraries
 │   │   ├── CameraController/    → OV2640 camera, DMA, JPEG encoding
+│   │   ├── MicrophoneController/ → INMP441 I2S microphone, 16-bit PCM
 │   │   ├── StorageController/  → NVS flash persistence
 │   │   ├── LedRGBController/   → NeoPixel LED control
 │   │   ├── DisplayController/  → OLED display (U8g2)
@@ -29,12 +30,13 @@ Robotics/
 │   │   ├── CameraWebServer/   → WiFi HTTP camera server
 │   │   └── ...
 │   └── apps/                  ← Flashable firmware images
-│       ├── ApiBLE/            → Unified BLE app: HardwareControl + Camera + Config
+│       ├── ApiBLE/            → Unified BLE app: HardwareControl + Camera + Microphone + Config
+│       ├── MicrophoneDemo/    → INMP441 I2S microphone level monitor
 │       └── ...
 │
 ├── python-libs/               ← Host-side Python library
 │   └── embedded_system_services/
-│       └── api_ble/           → ApiBleClient (BLE, unified HardwareControl + Camera + Config)
+│       └── api_ble/           → ApiBleClient (BLE, unified HardwareControl + Camera + Microphone + Config)
 │
 ├── test/
 │   └── host/                  ← Integration tests
@@ -77,7 +79,7 @@ uv tool install platformio==6.1.19
 ### 3. Flash firmware
 
 ```bash
-# Unified BLE app: HardwareControl + Camera + Config (nulllaborg ESP32-S3 CAM)
+# Unified BLE app: HardwareControl + Camera + Microphone + Config (nulllaborg ESP32-S3 CAM)
 cd firmware/apps/ApiBLE
 pio run --target upload
 ```
@@ -106,14 +108,14 @@ uv run python -m camera_agent.main
 
 | Tier | Language | Location | Runs on | What it does |
 |---|---|---|---|---|
-| **Device drivers** | C++ | `firmware/device_drivers/` | Linked into an app image | Hardware abstraction (camera, GPIO, LED, storage, display) |
+| **Device drivers** | C++ | `firmware/device_drivers/` | Linked into an app image | Hardware abstraction (camera, microphone, GPIO, LED, storage, display) |
 | **Services** | C++ | `firmware/services/` | Linked into an app image | Reusable protocols (BLE, HTTP, Serial, NVS settings) |
 | **Apps** | C++ | `firmware/apps/` | ESP32-S3 | Complete flashable applications |
 | **Host library** | Python | `python-libs/` | Laptop | BLE/Serial clients for firmware services |
 | **Host tests** | Python | `test/host/` | Laptop | Integration tests against real hardware |
 | **AI Agent** | Python | `camera_agent/` | Laptop | LLM-powered natural language control |
 
-Only an **app image** runs on the device. Drivers and services are libraries compiled into an app at build time — they are never flashed or run standalone. The default `ApiBLE` app is self-contained: its HardwareControl (HC00), Camera (CA00), and Config (CF00) modules live in `firmware/apps/ApiBLE/src`, and it does not link any library from `firmware/services/`.
+Only an **app image** runs on the device. Drivers and services are libraries compiled into an app at build time — they are never flashed or run standalone. The default `ApiBLE` app is self-contained: its HardwareControl (HC00), Camera (CA00), Microphone (AA00), and Config (CF00) modules live in `firmware/apps/ApiBLE/src`, and it does not link any library from `firmware/services/`.
 
 | App | Services used |
 |---|---|
@@ -125,6 +127,7 @@ Only an **app image** runs on the device. Drivers and services are libraries com
 | `MoisturePump` | `MoistureMonitor`, `TimedCycleController` |
 | `StatusPanel` | `StatusDashboard` |
 | `MultiSensor` | none (device drivers only) |
+| `MicrophoneDemo` | none (device drivers only) |
 
 ## Component Relationships
 
@@ -135,6 +138,7 @@ camera_agent (Python)
               └─ bleak (BLE GATT)
                    └─ ApiBLE (ESP32 firmware)
                         ├─ CameraBleModule → CameraController → OV2640 sensor
+                        ├─ MicrophoneBleModule → MicrophoneController → INMP441
                         ├─ HardwareControlModule → GpioModule → HardwareScheduler → GPIO pins
                         └─ ConfigBleModule → StorageController → NVS
                         
@@ -154,6 +158,7 @@ test/host/test_api_ble.py (Python)
          └─ bleak (BLE GATT)
               └─ ApiBLE (ESP32 firmware)
                    ├─ CameraBleModule → CameraController → OV2640
+                   ├─ MicrophoneBleModule → MicrophoneController → INMP441
                    ├─ HardwareControlModule → GpioModule → GPIO pins
                    └─ ConfigBleModule → StorageController → NVS
 ```
@@ -214,9 +219,9 @@ from embedded_system_services import ApiBleClient
 | Document | What's inside |
 |---|---|
 | `camera_agent/README.md` | Natural language camera agent: architecture, setup, usage, troubleshooting |
-| `test/host/README.md` | Integration tests for all firmware services: BLE camera, GPIO, serial config |
-| [`firmware/ARCHITECTURE.md`](firmware/ARCHITECTURE.md) | Firmware platform architecture and ApiBLE design (BLE, camera, GPIO, config) |
-| `firmware/apps/ApiBLE/README.md` | Unified BLE app: HardwareControl + Camera + Config |
+| `test/host/README.md` | Integration tests for all firmware services: BLE camera, microphone, GPIO, serial config |
+| [`firmware/ARCHITECTURE.md`](firmware/ARCHITECTURE.md) | Firmware platform architecture and ApiBLE design (BLE, camera, microphone, GPIO, config) |
+| `firmware/apps/ApiBLE/README.md` | Unified BLE app: HardwareControl + Camera + Microphone + Config |
 | `firmware/apps/README.md` | All flashable firmware apps |
 | `firmware/services/README.md` | Reusable firmware services |
 | `AGENTS.md` | Agent conventions: build steps, test procedures, code style |
