@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Electricity Explorers — Build a Circuit!</title>
+<style>
+:root{--navy:#102b50;--blue:#1686e8;--sky:#dff4ff;--ink:#17365f;--gold:#ffd44d;--wire:#4c5b70;--panel:#fff}
+*{box-sizing:border-box}body{margin:0;font-family:ui-rounded,"Trebuchet MS",system-ui,sans-serif;background:linear-gradient(#d9f4ff,#f5fbff);color:var(--ink)}
+header{background:var(--navy);color:white;padding:20px clamp(16px,4vw,48px);display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:clamp(1.7rem,4vw,2.8rem);margin:0 0 5px;line-height:1.1}header p{margin:0;color:#bde9ff;font-size:1.05rem}
+.voice-controls{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;font-weight:800;border:0;border-radius:14px;padding:11px 15px;background:#1686e8;color:white;cursor:pointer;box-shadow:0 3px 0 #0756a3}
+button:focus-visible,input:focus-visible{outline:3px solid #ffbe3d;outline-offset:3px}button.secondary{background:white;color:var(--navy);box-shadow:0 3px 0 #b8d9eb}button:disabled{opacity:.55;cursor:not-allowed}
+main{max-width:1300px;margin:auto;padding:20px;display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,.85fr);gap:18px}
+.card{background:white;border:2px solid #c6eaff;border-radius:22px;padding:18px;box-shadow:0 8px 24px #23557a12}
+.sim-card{padding:12px;min-width:0}.sim-head{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 8px 12px}.sim-head h2,.learn h2{margin:0;font-size:1.35rem}
+.pill{background:#e8f7ff;color:#075ca3;padding:7px 11px;border-radius:999px;font-weight:800;font-size:.9rem}
+svg{display:block;width:100%;height:auto;max-height:470px;background:linear-gradient(#c8efff 0 46%,#f6d4a2 46% 100%);border-radius:17px}
+.wire{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:13;stroke:var(--wire)}
+.wire-hot{fill:none;stroke:#ffca3a;stroke-width:4;stroke-linecap:round;stroke-dasharray:2 22;animation:flow 1s linear infinite}
+.wire-hot.off{animation:none;opacity:0}
+@keyframes flow{to{stroke-dashoffset:-48}}
+.particle{fill:#fff16a;stroke:#ff9b21;stroke-width:2;filter:drop-shadow(0 0 5px #ffdb44)}
+.component{stroke:#243b55;stroke-width:3;stroke-linejoin:round}
+.label{font-size:17px;font-weight:900;fill:#12345a}
+.small{font-size:13px;font-weight:800;fill:#12345a}
+.control{margin:14px 6px 4px;padding:18px;border-radius:18px;background:#eff9ff;border:2px solid #c8eaff}
+.control-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.readout{background:#102f59;color:white;border-radius:14px;padding:10px 14px;min-width:130px;text-align:center}
+.readout strong{font-size:1.6rem;display:block}.readout span{font-size:.85rem;color:#bfeaff;font-weight:800}
+.range-wrap{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;margin-top:12px}
+input[type=range]{width:100%;accent-color:#1686e8;cursor:pointer}
+.scale{display:flex;justify-content:space-between;color:#476b91;font-size:.85rem;font-weight:800}
+.switch-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:13px}
+.toggle{background:#1e9b66;box-shadow:0 3px 0 #126a46;min-width:120px}.toggle.off{background:#dc5360;box-shadow:0 3px 0 #a92c3a}
+.hint{background:#fff8dc;border:2px solid #ffe18a;border-radius:16px;padding:13px 15px;margin-top:12px;font-weight:700;line-height:1.45}
+.learn{display:flex;flex-direction:column;gap:12px}.lesson{display:grid;grid-template-columns:48px 1fr;gap:12px;padding:13px;border-radius:16px;background:#f5fbff;border:1px solid #d5efff}
+.icon{font-size:1.8rem;background:#dff4ff;border-radius:14px;display:grid;place-items:center;width:48px;height:48px}
+.lesson h3{margin:0 0 4px;font-size:1.05rem}.lesson p{margin:0;line-height:1.45;font-size:.95rem}
+.narration{background:#102f59;color:white;border-radius:18px;padding:16px;margin-top:auto}.narration h3{margin:0 0 8px}.narration p{margin:0;line-height:1.5;color:#e7f6ff;min-height:66px}
+.narration .voice-controls{margin-top:12px}.narration button{background:#1686e8}
+footer{text-align:center;padding:0 20px 24px;color:#416789;font-weight:800}
+@media(max-width:850px){main{grid-template-columns:1fr;padding:12px}.learn{display:grid;grid-template-columns:1fr 1fr}.narration{grid-column:1/-1}}
+@media(max-width:520px){.learn{display:flex}.card{padding:13px}header{align-items:flex-start}.sim-head{align-items:flex-start;flex-direction:column}.range-wrap{grid-template-columns:1fr}.readout{width:100%}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
+
+.navtabs{display:flex;gap:10px;justify-content:center;padding:12px;background:#eaf8ff;flex-wrap:wrap}
+.navtabs button{min-width:180px}.navtabs button.active{background:#102b50;box-shadow:0 3px 0 #061a32}
+.page-two{max-width:1300px;margin:auto;padding:20px;display:none;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:18px}
+.page-two.visible{display:grid}.page-three{max-width:1300px;margin:auto;padding:20px;display:none;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:18px}.page-three.visible{display:grid}.motor-svg{width:100%;height:auto;display:block;border-radius:17px;background:linear-gradient(#dff5ff,#fff7e8)}.motor-spin{transform-origin:545px 195px}.motor-spin.running{animation:spin 1s linear infinite}.motor-spin.reverse{animation-direction:reverse}.direction-controls{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.direction-controls button{background:#6b5bd2;box-shadow:0 3px 0 #44369b}.direction-controls button.active{background:#102b50;box-shadow:0 3px 0 #061a32}.direction-note{margin:10px 0 0;font-weight:800}@keyframes spin{to{transform:rotate(360deg)}}.page-two.visible{display:grid}.reed-svg{width:100%;height:auto;display:block;border-radius:17px;background:linear-gradient(#dff5ff,#fff7e8)}
+.magnet-control{padding:16px;background:#eff9ff;border:2px solid #c8eaff;border-radius:18px;margin-top:12px}
+.magnet-shape{cursor:grab;touch-action:none}.reed-particle{fill:#fff16a;stroke:#ff9b21;stroke-width:2;filter:drop-shadow(0 0 5px #ffdb44)}
+@media(max-width:850px){.page-two.visible{grid-template-columns:1fr}} 
+</style>
+</head>
+<body>
+<header>
+  <div><h1>⚡ Electricity Explorers</h1><p>Build a circuit. Move the current. Light up your science brain!</p></div>
+  <div class="voice-controls">
+    <button id="playIntro" type="button">🔊 Play science tour</button>
+    <button id="stopVoice" type="button" class="secondary">⏹ Stop voice</button>
+  </div>
+</header>
+<nav class="navtabs" aria-label="Lesson pages">
+  <button id="pageOneButton" class="active" type="button">1️⃣ Build a Circuit</button>
+  <button id="pageTwoButton" type="button">2️⃣ Discover the Reed Switch</button>
+  <button id="pageThreeButton" type="button">3️⃣ Add a Motor</button>
+</nav>
+<main>
+  <section class="card sim-card" aria-label="Interactive circuit simulator">
+    <div class="sim-head"><h2>🧪 Your mini circuit lab</h2><span class="pill" id="statusPill">Circuit is CLOSED</span></div>
+    <svg viewBox="0 0 720 390" role="img" aria-label="A battery, switch, LED and wires connected in a loop. Yellow dots animate around the loop when the switch is on.">
+      <defs>
+        <filter id="glow"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <linearGradient id="battery" x1="0" x2="1"><stop stop-color="#ffb62e"/><stop offset="1" stop-color="#ffdf64"/></linearGradient>
+      </defs>
+      <!-- circuit wires -->
+      <!-- Positive battery terminal -> switch -> LED anode (long leg) -> LED cathode (short leg) -> negative terminal -->
+      <path class="wire" d="M94 66 V42 H301 V115 M369 115 H490 V245 H530 M560 245 V300 H94 V197"/>
+      <path id="flowLine" class="wire-hot" d="M94 66 V42 H301 V115 H369 V115 H490 V245 H530 M560 245 V300 H94 V197"/>
+      <!-- battery -->
+      <g transform="translate(48 72)">
+        <rect x="0" y="0" width="92" height="125" rx="14" fill="#24374c" class="component"/>
+        <rect x="13" y="16" width="66" height="92" rx="8" fill="#17283c" stroke="#61788f" stroke-width="2"/>
+        <rect x="20" y="24" width="52" height="42" rx="5" fill="url(#battery)"/>
+        <rect x="20" y="66" width="52" height="34" rx="4" fill="#d7e5ef"/>
+        <rect x="33" y="-6" width="26" height="10" rx="3" fill="#b6c8d5"/>
+        <text x="46" y="52" text-anchor="middle" font-size="27" font-weight="900" fill="#183452">+</text>
+        <text x="46" y="88" text-anchor="middle" font-size="24" font-weight="900" fill="#183452">−</text>
+        <text x="46" y="119" text-anchor="middle" font-size="12" font-weight="900" fill="white">BATTERY</text>
+      </g>
+      <text class="label" x="94" y="55" text-anchor="middle">Battery</text>
+      <!-- switch -->
+      <g id="switchArt">
+        <rect x="280" y="88" width="110" height="54" rx="13" fill="#e5edf5" class="component"/>
+        <circle cx="301" cy="115" r="7" fill="#314c68"/>
+        <circle cx="369" cy="115" r="7" fill="#314c68"/>
+        <path id="switchBlade" d="M301 115 L367 115" stroke="#20a56b" stroke-width="10" stroke-linecap="round"/>
+        <text class="small" x="335" y="79" text-anchor="middle">SWITCH</text>
+      </g>
+      <!-- LED and light -->
+      <g id="ledGroup">
+        <circle id="ledGlow" cx="545" cy="198" r="42" fill="#ff4545" opacity=".22" filter="url(#glow)"/>
+        <path d="M530 224 V245 M560 224 V245" stroke="#9aabbc" stroke-width="8" stroke-linecap="round"/>
+        <path d="M521 190 Q521 160 545 160 Q569 160 569 190 V218 Q569 229 558 229 H532 Q521 229 521 218 Z" id="ledBulb" fill="#ff6262" stroke="#9f2632" stroke-width="3" filter="url(#glow)"/>
+        <path d="M531 174 Q536 166 541 174" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+        <rect x="521" y="215" width="48" height="13" rx="5" fill="#d33b49" stroke="#9f2632" stroke-width="2"/>
+        <text class="label" x="545" y="148" text-anchor="middle">LED</text>
+      </g>
+      <!-- direction arrows -->
+      <g fill="#f0b529" opacity=".95">
+        <path d="M225 104 l17 11 -17 11 3 -9 h-18 v-4 h18z"/>
+        <path d="M488 242 l-11 17 -11 -17 9 3 v-18 h4 v18z"/>
+      </g>
+      <!-- particles -->
+      <g id="particles">
+        <circle class="particle" r="6"><animateMotion dur="3.5s" repeatCount="indefinite" path="M94 66 V42 H301 V115 H369 V115 H490 V245 H530 M560 245 V300 H94 V197"/></circle>
+        <circle class="particle" r="5" opacity=".9"><animateMotion dur="3.5s" begin="-1.15s" repeatCount="indefinite" path="M94 66 V42 H301 V115 H369 V115 H490 V245 H530 M560 245 V300 H94 V197"/></circle>
+        <circle class="particle" r="4" opacity=".8"><animateMotion dur="3.5s" begin="-2.3s" repeatCount="indefinite" path="M94 66 V42 H301 V115 H369 V115 H490 V245 H530 M560 245 V300 H94 V197"/></circle>
+      </g>
+      <text x="360" y="319" text-anchor="middle" font-size="17" font-weight="900" fill="#17365f">A complete loop lets current flow!</text>
+      <text x="360" y="344" text-anchor="middle" font-size="13" font-weight="700" fill="#416789">The moving dots are a model of electric current.</text>
+    </svg>
+    <div class="control">
+      <div class="control-top">
+        <div><strong style="font-size:1.15rem">🎚️ Turn up the current</strong><div style="font-size:.9rem;color:#456a8f">Drag the slider and watch the LED!</div></div>
+        <div class="readout"><span>SIMULATED CURRENT</span><strong id="amps">0.30 A</strong></div>
+      </div>
+      <div class="range-wrap">
+        <div><input id="currentSlider" type="range" min="0" max="100" value="45" aria-label="Adjust simulated current"/><div class="scale"><span>Less current</span><span>More current</span></div></div>
+        <div style="font-size:2rem" aria-hidden="true">💡</div>
+      </div>
+      <div class="switch-row"><button id="switchButton" class="toggle" type="button" aria-pressed="true">🔌 Switch: ON</button><span id="feedback" aria-live="polite">The loop is complete. The LED is glowing!</span></div>
+    </div>
+    <div class="hint" id="challenge">🌟 <strong>Challenge:</strong> Can you find the lowest current that still makes the LED glow?</div>
+  </section>
+  <aside class="card learn">
+    <h2>🧠 Meet the circuit team</h2>
+    <div class="lesson"><div class="icon">🔋</div><div><h3>1. Battery = the pusher</h3><p>A battery provides voltage—the electrical push. <strong>In our water-system analogy, it is the pump</strong> that creates pressure to move water through the pipes.</p></div></div>
+    <div class="lesson"><div class="icon">🔌</div><div><h3>2. Switch = the gate</h3><p>ON closes the circuit, so current can flow. OFF breaks the path, so current stops. <strong>It is like a valve in the water pipe:</strong> open lets water flow; closed blocks it.</p></div></div>
+    <div class="lesson"><div class="icon">💡</div><div><h3>3. LED = the tiny lamp</h3><p>LED means light-emitting diode. It changes electrical energy into light. <strong>Imagine a little water wheel connected to a lamp:</strong> flowing water turns the wheel, and the energy makes the lamp shine. In this model, more current means a brighter LED.</p></div></div>
+    <div class="lesson"><div class="icon">🔄</div><div><h3>4. Current = moving charge</h3><p>Current is how much electric charge passes a point each second. <strong>In our water pipes, it is like the amount of water flowing past a spot each second.</strong> A complete loop is needed for flow.</p></div></div>
+    <div class="narration">
+      <h3>🎙️ Your science helper</h3>
+      <p id="narrationText" aria-live="polite">Press “Play science tour” to explore the whole circuit using one water-pipe analogy.</p>
+      <div class="voice-controls">
+        <button type="button" id="explainCircuit">Explain the circuit</button>
+        <button type="button" id="explainCurrent" class="secondary">What is current?</button>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<section id="reedPage" class="page-two" aria-label="Reed switch lesson">
+  <section class="card sim-card">
+    <div class="sim-head"><h2>🧲 Same circuit, new kind of switch</h2><span class="pill" id="reedStatus">Switch is OPEN</span></div>
+    <svg class="reed-svg" viewBox="0 0 720 390" role="img" aria-label="The same battery, wires and LED from the first lesson, with the ordinary switch replaced by a reed switch controlled by a magnet.">
+      <defs><filter id="reedGlow"><feGaussianBlur stdDeviation="8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+      <!-- Same loop and layout as page 1; only the ordinary switch is replaced by a reed switch. -->
+      <path d="M94 66 V42 H301 V115 M369 115 H490 V245 H530 M560 245 V300 H94 V197" fill="none" stroke="#4c5b70" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+      <path id="reedFlow" d="M94 66 V42 H301 V115 H369 V115 H490 V245 H530 M560 245 V300 H94 V197" fill="none" stroke="#ffd83d" stroke-width="4" stroke-dasharray="2 22" stroke-linecap="round" opacity="0"><animate attributeName="stroke-dashoffset" from="0" to="-48" dur="1s" repeatCount="indefinite"/></path>
+      <g transform="translate(48 72)"><rect x="0" y="0" width="92" height="125" rx="14" fill="#24374c" stroke="#243b55" stroke-width="3"/><rect x="13" y="16" width="66" height="92" rx="8" fill="#17283c" stroke="#61788f" stroke-width="2"/><rect x="20" y="24" width="52" height="42" rx="5" fill="#ffb62e"/><rect x="20" y="66" width="52" height="34" rx="4" fill="#d7e5ef"/><rect x="33" y="-6" width="26" height="10" rx="3" fill="#b6c8d5"/><text id="motorBatteryTopPolarity" x="46" y="52" text-anchor="middle" font-size="27" font-weight="900" fill="#183452">+</text><text id="motorBatteryBottomPolarity" x="46" y="88" text-anchor="middle" font-size="24" font-weight="900" fill="#183452">−</text><text x="46" y="119" text-anchor="middle" font-size="12" font-weight="900" fill="white">BATTERY</text></g>
+      <text x="94" y="55" text-anchor="middle" font-size="17" font-weight="900" fill="#12345a">Battery</text>
+      <g><circle id="reedLedGlow" cx="545" cy="198" r="42" fill="#ff4545" opacity="0" filter="url(#reedGlow)"/><path d="M530 224 V245 M560 224 V245" stroke="#9aabbc" stroke-width="8" stroke-linecap="round"/><path d="M521 190 Q521 160 545 160 Q569 160 569 190 V218 Q569 229 558 229 H532 Q521 229 521 218 Z" id="reedLed" fill="#7f8d9c" stroke="#9f2632" stroke-width="3"/><path d="M531 174 Q536 166 541 174" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><rect x="521" y="215" width="48" height="13" rx="5" fill="#d33b49" stroke="#9f2632" stroke-width="2"/><text x="545" y="148" text-anchor="middle" font-size="17" font-weight="900" fill="#12345a">LED</text></g>
+      <g id="reedTube"><rect x="280" y="88" width="110" height="54" rx="13" fill="#ffffff" fill-opacity=".82" stroke="#6795b8" stroke-width="3"/><path d="M301 115 H322 M380 115 H369" stroke="#9aaaba" stroke-width="8" stroke-linecap="round"/><path id="reedContactLeft" d="M322 115 L330 115" stroke="#dc5360" stroke-width="7" stroke-linecap="round"/><path id="reedContactRight" d="M338 115 L346 115" stroke="#dc5360" stroke-width="7" stroke-linecap="round"/><text x="335" y="79" text-anchor="middle" font-size="13" font-weight="900" fill="#17365f">REED SWITCH</text><text id="reedContactLabel" x="335" y="157" text-anchor="middle" font-size="13" font-weight="900" fill="#dc5360">CONTACTS APART</text></g>
+      <g id="magnet" class="magnet-shape" transform="translate(500 205)"><rect x="0" y="0" width="88" height="40" rx="8" fill="#d9434f" stroke="#7e2630" stroke-width="3"/><rect x="44" y="0" width="44" height="40" rx="5" fill="#3279d8"/><text x="22" y="26" text-anchor="middle" font-size="20" font-weight="900" fill="white">N</text><text x="66" y="26" text-anchor="middle" font-size="20" font-weight="900" fill="white">S</text></g>
+      <text x="360" y="328" text-anchor="middle" font-size="17" font-weight="900" fill="#17365f">Same circuit: battery → switch → LED → battery</text>
+      <text x="360" y="352" text-anchor="middle" font-size="13" font-weight="700" fill="#416789">Only the switch has changed. The magnet controls it without touching.</text>
+    </svg>
+    <div class="magnet-control">
+      <div class="control-top"><strong>🧲 Move the magnet</strong><span class="pill" id="magnetDistance">Far away</span></div>
+      <input id="magnetSlider" type="range" min="0" max="100" value="0" aria-label="Move magnet closer to or farther from reed switch" style="width:100%;margin-top:14px"/>
+      <div class="scale"><span>Far away</span><span>Very close</span></div>
+      <p id="reedFeedback" aria-live="polite">The magnet is far away. The tiny contacts are separated, so the LED is off.</p>
+      <button id="reedExplain" type="button">🔊 Explain the reed switch</button>
+    </div>
+  </section>
+  <aside class="card learn">
+    <h2>🧠 The same water-pipe story!</h2>
+    <div class="lesson"><div class="icon">🧲</div><div><h3>Magnet = an invisible helper</h3><p>A magnet creates a magnetic field around it. It can affect the tiny metal pieces inside the reed switch without touching them.</p></div></div>
+    <div class="lesson"><div class="icon">🧪</div><div><h3>Reed switch = a hidden valve</h3><p>Inside the sealed glass tube are thin metal contacts. When a magnet comes close, the contacts move together and close the electrical path.</p></div></div>
+    <div class="lesson"><div class="icon">💧</div><div><h3>Connect it to water pipes</h3><p>Imagine the reed switch is a valve in our water pipe. The magnet is like an invisible hand that closes the valve, letting the flow continue around the loop.</p></div></div>
+    <div class="lesson"><div class="icon">🚪</div><div><h3>Magnet moves away</h3><p>The contacts spring apart again. The valve opens, current stops, and the LED goes dark.</p></div></div>
+    <div class="narration"><h3>🎙️ Try it!</h3><p>Move the slider slowly. Watch the switch contacts and the LED. Notice that the magnet does not need to touch the glass tube.</p><div class="voice-controls"><button id="reedChallenge" type="button">Give me a challenge</button></div></div>
+  </aside>
+</section>
+
+<section id="motorPage" class="page-three" aria-label="Motor lesson">
+  <section class="card sim-card">
+    <div class="sim-head"><h2>⚙️ Add a motor to the basic circuit</h2><span class="pill" id="motorStatus">Motor is STOPPED</span></div>
+    <svg class="motor-svg" viewBox="0 0 720 390" role="img" aria-label="A battery, switch, motor and LED connected in one loop. The motor spins when the switch is on.">
+      <path d="M94 66 V42 H301 V115 M369 115 H490 V195 H510 M580 195 H610 V300 H94 V197" fill="none" stroke="#4c5b70" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+      <path id="motorFlow" d="M94 66 V42 H301 V115 H369 V115 H490 V195 H510 M580 195 H610 V300 H94 V197" fill="none" stroke="#ffd83d" stroke-width="4" stroke-dasharray="2 22" stroke-linecap="round" opacity="0"><animate attributeName="stroke-dashoffset" from="0" to="-48" dur="1s" repeatCount="indefinite"/></path>
+      <g transform="translate(48 72)"><rect width="92" height="125" rx="14" fill="#24374c" stroke="#243b55" stroke-width="3"/><rect x="13" y="16" width="66" height="92" rx="8" fill="#17283c" stroke="#61788f" stroke-width="2"/><rect x="20" y="24" width="52" height="42" rx="5" fill="#ffb62e"/><rect x="20" y="66" width="52" height="34" rx="4" fill="#d7e5ef"/><text id="motorBatteryTopPolarity" x="46" y="52" text-anchor="middle" font-size="27" font-weight="900" fill="#183452">+</text><text id="motorBatteryBottomPolarity" x="46" y="88" text-anchor="middle" font-size="24" font-weight="900" fill="#183452">−</text><text x="46" y="119" text-anchor="middle" font-size="12" font-weight="900" fill="white">BATTERY</text></g>
+      <text x="94" y="55" text-anchor="middle" font-size="17" font-weight="900" fill="#12345a">Battery</text>
+      <g><rect x="280" y="88" width="110" height="54" rx="13" fill="#e5edf5" stroke="#243b55" stroke-width="3"/><circle cx="301" cy="115" r="7" fill="#314c68"/><circle cx="369" cy="115" r="7" fill="#314c68"/><path id="motorSwitchBlade" d="M301 115 L367 115" stroke="#20a56b" stroke-width="7" stroke-linecap="round"/><text x="335" y="79" text-anchor="middle" font-size="15" font-weight="900" fill="#12345a">SWITCH</text></g>
+      <g><circle id="motorGlow" cx="545" cy="195" r="42" fill="#ffca3a" opacity="0"/><circle cx="545" cy="195" r="34" fill="#d9e5ef" stroke="#365a7a" stroke-width="4"/><g id="motorRotor" class="motor-spin"><circle cx="545" cy="195" r="7" fill="#365a7a"/><path d="M545 190 L545 168 Q558 170 553 187 Z M550 195 L572 195 Q570 208 553 203 Z M545 200 L545 222 Q532 220 537 203 Z M540 195 L518 195 Q520 182 537 187 Z" fill="#1686e8" stroke="#0756a3" stroke-width="2"/></g><text x="545" y="145" text-anchor="middle" font-size="17" font-weight="900" fill="#12345a">MOTOR</text><text x="545" y="250" text-anchor="middle" font-size="13" font-weight="800" fill="#416789">spins when ON</text></g>
+      <g><circle id="motorLedGlow" cx="610" cy="300" r="23" fill="#ff4545" opacity="0"/><circle id="motorLed" cx="610" cy="300" r="15" fill="#7f8d9c" stroke="#9f2632" stroke-width="3"/><path id="motorLedArrow" d="M602 300 H618 M613 295 L618 300 L613 305" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><text x="638" y="305" font-size="14" font-weight="900" fill="#12345a">LED</text><text id="motorLedPolarity" x="610" y="329" text-anchor="middle" font-size="11" font-weight="900" fill="#12345a">+ → −</text></g>
+      <text x="360" y="350" text-anchor="middle" font-size="16" font-weight="900" fill="#17365f">Battery → switch → motor → LED → battery</text>
+    </svg>
+    <div class="control"><div class="switch-row"><button id="motorSwitchButton" class="toggle" type="button" aria-pressed="true">🔌 Switch: ON</button><strong id="motorFeedback">The complete circuit lets current flow. The motor spins!</strong></div><p>Flip the main switch to stop or start the motor.</p><div class="direction-controls" role="group" aria-label="Choose motor direction"><button id="motorForwardButton" class="active" type="button" aria-pressed="true">↻ Direction 1</button><button id="motorReverseButton" type="button" aria-pressed="false">↺ Direction 2</button></div><p class="direction-note" id="motorDirectionNote">Direction 1: the motor spins clockwise.</p><p>Choose a motor direction to reverse the battery polarity (+ and −). The motor reverses, but the LED only lights when current flows through it in the correct direction.</p><div class="direction-controls" role="group" aria-label="Choose LED direction"><button id="ledForwardButton" class="active" type="button" aria-pressed="true">💡 LED Direction 1</button><button id="ledReverseButton" type="button" aria-pressed="false">💡 LED Direction 2</button></div><p class="direction-note" id="ledDirectionNote">LED Direction 1: the LED is facing the normal current direction.</p><p id="motorLedFeedback" aria-live="polite">The LED is facing the current correctly, so it lights.</p><button id="motorExplain" type="button">🔊 Explain the motor</button></div>
+  </section>
+  <aside class="card learn">
+    <h2>🧠 What does the motor do?</h2>
+    <div class="lesson"><div class="icon">🔋</div><div><h3>Battery = the pump</h3><p>The battery provides the electrical push. In our water-pipe story, it is like a pump creating pressure.</p></div></div>
+    <div class="lesson"><div class="icon">🚪</div><div><h3>Switch = the valve</h3><p>Close the switch to complete the loop. Open it to stop current, just like opening or closing a water valve.</p></div></div>
+    <div class="lesson"><div class="icon">⚙️</div><div><h3>Motor = a spinning wheel</h3><p>Electrical energy makes the motor turn. It changes electrical energy into movement—like water turning a wheel.</p></div></div>
+    <div class="lesson"><div class="icon">💡</div><div><h3>LED = light</h3><p>The LED changes some electrical energy into light. The motor changes some into movement.</p></div></div>
+    <div class="narration"><h3>🎙️ Try it!</h3><p>Turn the switch off. What happens to the motor? Turn it on again. Can you explain why it starts spinning?</p><button id="motorChallenge" type="button">Give me a challenge</button></div>
+  </aside>
+</section>
+<footer>Science mission: experiment, observe, and explain what changed. Real LEDs need a suitable resistor to stay safe!</footer>
+<script>
+(() => {
+  const slider = document.getElementById('currentSlider');
+  const amps = document.getElementById('amps');
+  const bulb = document.getElementById('ledBulb');
+  const glow = document.getElementById('ledGlow');
+  const flowLine = document.getElementById('flowLine');
+  const particles = document.getElementById('particles');
+  const motionNodes = particles.querySelectorAll('animateMotion');
+  const blade = document.getElementById('switchBlade');
+  const switchButton = document.getElementById('switchButton');
+  const statusPill = document.getElementById('statusPill');
+  const feedback = document.getElementById('feedback');
+  const narrationText = document.getElementById('narrationText');
+  let isOn = true;
+  let speaking = false;
+
+  function update() {
+    const value = Number(slider.value);
+    const current = value / 100 * 0.65;
+    const visibleCurrent = isOn ? current : 0;
+    amps.textContent = visibleCurrent.toFixed(2) + ' A';
+    const brightness = isOn ? Math.max(0, value / 100) : 0;
+    bulb.style.fill = brightness > 0 ? `rgb(255, ${Math.round(35 + brightness * 100)}, ${Math.round(45 + brightness * 65)})` : '#7f8d9c';
+    bulb.style.opacity = isOn && value > 2 ? '1' : '.65';
+    bulb.style.filter = isOn && value > 2 ? `drop-shadow(0 0 ${Math.round(2 + brightness*16)}px #ff5555)` : 'none';
+    glow.style.opacity = isOn ? String(.02 + brightness * .7) : '0';
+    flowLine.classList.toggle('off', !isOn || value === 0);
+    particles.style.opacity = isOn && value > 0 ? String(.2 + brightness * .8) : '0';
+    const motionDuration = `${Math.max(1.1, 5 - brightness * 3.8)}s`;
+    motionNodes.forEach(node => node.setAttribute('dur', motionDuration));
+    blade.setAttribute('d', isOn ? 'M301 115 L367 115' : 'M301 115 L350 96');
+    blade.setAttribute('stroke', isOn ? '#20a56b' : '#dc5360');
+    switchButton.classList.toggle('off', !isOn);
+    switchButton.textContent = isOn ? '🔌 Switch: ON' : '🔌 Switch: OFF';
+    switchButton.setAttribute('aria-pressed', String(isOn));
+    statusPill.textContent = isOn ? 'Circuit is CLOSED' : 'Circuit is OPEN';
+    feedback.textContent = !isOn ? 'The path is broken. No current flows.' : value < 3 ? 'The current is tiny, so the LED is very dim.' : value < 35 ? 'A little current: a gentle glow!' : value < 70 ? 'More current: the LED shines brighter!' : 'Lots of current in our model: bright glow!';
+    document.getElementById('challenge').innerHTML = value < 20
+      ? '🌟 <strong>Challenge:</strong> Slowly raise the slider. When do you first notice the LED glow?'
+      : value < 70
+      ? '🌟 <strong>Challenge:</strong> Keep the switch ON. Can you make the LED brighter without moving the switch?'
+      : '🌟 <strong>Challenge:</strong> You found a bright setting! Now flip the switch OFF. What happens to the current?';
+  }
+  slider.addEventListener('input', update);
+  switchButton.addEventListener('click', () => { isOn = !isOn; update(); });
+
+  function say(text) {
+    narrationText.textContent = text;
+    if (!('speechSynthesis' in window)) {
+      narrationText.textContent = text + ' (Audio narration is not supported in this browser.)';
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 0.92;
+    utterance.pitch = 1.08;
+    utterance.volume = 1;
+    const voices = window.speechSynthesis.getVoices();
+    utterance.voice = voices.find(v => /^en(-|_)/i.test(v.lang) && /Samantha|Google US English|Aria|Jenny/i.test(v.name)) || voices.find(v => /^en/i.test(v.lang)) || null;
+    window.speechSynthesis.speak(utterance);
+  }
+  document.getElementById('playIntro').addEventListener('click', () => say(
+    'Welcome, electricity explorers! Imagine electricity as water moving around a loop of pipes. The battery is like a pump: it creates pressure, and that electrical push is called voltage. The wires are like the pipes that make a path. The switch is like a valve in a pipe. When the valve is open, water can flow; when it is closed, the flow stops. Electric current is like how much water passes one spot each second. The LED is like a little water wheel connected to a lamp: energy from the flow is changed into light. In our model, more current makes the LED brighter. Move the slider and watch, then close the switch and see the flow stop. Great science work!'
+  ));
+  document.getElementById('stopVoice').addEventListener('click', () => {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    narrationText.textContent = 'Voice stopped. Press a science button whenever you are ready to listen again.';
+  });
+  document.getElementById('explainCircuit').addEventListener('click', () => say(
+    'Think of the circuit as a loop of water pipes. The battery is like a pump that creates pressure, the wires are the pipes, and the switch is a valve. When the valve is open, flow can go all the way around the loop. When it is closed, the path is blocked and the flow stops. In a real circuit, electric charge moves through the wires rather than water.'
+  ));
+  document.getElementById('explainCurrent').addEventListener('click', () => say(
+    'Current tells us how much electric charge passes a point each second. In our water-pipe analogy, it is like measuring how much water flows past one spot each second. We measure current in amperes, usually called amps. The battery provides the electrical push called voltage, like a pump creating pressure. In this model, moving the slider changes current and LED brightness. A real circuit needs the right components to limit current so the LED is not damaged.'
+  ));
+  update();
+
+  const pageOneButton = document.getElementById('pageOneButton');
+  const pageTwoButton = document.getElementById('pageTwoButton');
+  const pageThreeButton = document.getElementById('pageThreeButton');
+  const firstPage = document.querySelector('body > main');
+  const reedPage = document.getElementById('reedPage');
+  const motorPage = document.getElementById('motorPage');
+  function showPage(which) {
+    firstPage.style.display = which === 1 ? 'grid' : 'none';
+    reedPage.classList.toggle('visible', which === 2);
+    motorPage.classList.toggle('visible', which === 3);
+    pageOneButton.classList.toggle('active', which === 1);
+    pageTwoButton.classList.toggle('active', which === 2);
+    pageThreeButton.classList.toggle('active', which === 3);
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+  pageOneButton.addEventListener('click', () => showPage(1));
+  pageTwoButton.addEventListener('click', () => showPage(2));
+  pageThreeButton.addEventListener('click', () => showPage(3));
+  const motorSwitchButton = document.getElementById('motorSwitchButton');
+  let motorOn = true;
+  let motorReverse = false;
+  let ledReverse = false;
+  const ledForwardButton = document.getElementById('ledForwardButton');
+  const ledReverseButton = document.getElementById('ledReverseButton');
+  const motorForwardButton = document.getElementById('motorForwardButton');
+  const motorReverseButton = document.getElementById('motorReverseButton');
+  function updateMotor() {
+    document.getElementById('motorStatus').textContent = motorOn ? 'Motor is SPINNING' : 'Motor is STOPPED';
+    document.getElementById('motorRotor').classList.toggle('running', motorOn);
+    document.getElementById('motorRotor').classList.toggle('reverse', motorReverse);
+    motorForwardButton.classList.toggle('active', !motorReverse);
+    motorReverseButton.classList.toggle('active', motorReverse);
+    motorForwardButton.setAttribute('aria-pressed', String(!motorReverse));
+    motorReverseButton.setAttribute('aria-pressed', String(motorReverse));
+    document.getElementById('motorDirectionNote').textContent = motorReverse ? 'Direction 2: battery polarity is reversed (− at top, + at bottom), so the motor spins counterclockwise.' : 'Direction 1: normal battery polarity (+ at top, − at bottom), so the motor spins clockwise.';
+    document.getElementById('motorBatteryTopPolarity').textContent = motorReverse ? '−' : '+';
+    document.getElementById('motorBatteryBottomPolarity').textContent = motorReverse ? '+' : '−';
+    const ledWorks = motorOn && (motorReverse === ledReverse);
+    document.getElementById('motorGlow').style.opacity = motorOn ? '.28' : '0';
+    document.getElementById('motorLedGlow').style.opacity = ledWorks ? '.75' : '0';
+    document.getElementById('motorLed').style.fill = ledWorks ? '#ff555f' : '#7f8d9c';
+    document.getElementById('motorLedArrow').setAttribute('transform', ledReverse ? 'rotate(180 610 300)' : '');
+    document.getElementById('motorLedPolarity').textContent = ledReverse ? '− ← +' : '+ → −';
+    ledForwardButton.classList.toggle('active', !ledReverse);
+    ledReverseButton.classList.toggle('active', ledReverse);
+    ledForwardButton.setAttribute('aria-pressed', String(!ledReverse));
+    ledReverseButton.setAttribute('aria-pressed', String(ledReverse));
+    document.getElementById('ledDirectionNote').textContent = ledReverse ? 'LED Direction 2: the LED is reversed to match reversed battery polarity.' : 'LED Direction 1: the LED is facing the normal current direction.';
+    document.getElementById('motorLedFeedback').textContent = !motorOn ? 'The main switch is OFF, so neither the motor nor LED works.' : ledWorks ? 'The LED is facing the current correctly, so it lights.' : 'The battery polarity is reversed, but the LED direction is not. The LED blocks the current and stays off.';
+    document.getElementById('motorFlow').style.opacity = motorOn ? '1' : '0';
+    document.getElementById('motorSwitchBlade').setAttribute('d', motorOn ? 'M301 115 L367 115' : 'M301 115 L350 96');
+    document.getElementById('motorSwitchBlade').setAttribute('stroke', motorOn ? '#20a56b' : '#dc5360');
+    motorSwitchButton.classList.toggle('off', !motorOn);
+    motorSwitchButton.textContent = motorOn ? '🔌 Switch: ON' : '🔌 Switch: OFF';
+    motorSwitchButton.setAttribute('aria-pressed', String(motorOn));
+    document.getElementById('motorFeedback').textContent = motorOn ? (ledWorks ? 'The motor spins and the LED lights!' : 'The motor spins, but the LED is reversed and stays off.') : 'The circuit is open. Current stops, so the motor and LED turn off.';
+  }
+  motorSwitchButton.addEventListener('click', () => { motorOn = !motorOn; updateMotor(); });
+  motorForwardButton.addEventListener('click', () => { motorReverse = false; updateMotor(); });
+  motorReverseButton.addEventListener('click', () => { motorReverse = true; updateMotor(); });
+  ledForwardButton.addEventListener('click', () => { ledReverse = false; updateMotor(); });
+  ledReverseButton.addEventListener('click', () => { ledReverse = true; updateMotor(); });
+  document.getElementById('motorExplain').addEventListener('click', () => say('We added a motor and an LED to the same circuit. Changing motor direction swaps the battery plus and minus, so the motor spins the other way. But an LED is a diode: it lets current pass mainly in one direction. So when battery polarity is reversed, the LED goes dark unless you also reverse the LED direction switch. Try changing the battery direction first, then flip the LED direction to make it light again.')); 
+  document.getElementById('motorChallenge').addEventListener('click', () => say('Motor challenge! Switch the circuit off and watch the motor. Now switch it on. What changed? Explain how the battery, wires, and switch help the motor spin. Remember our water-pipe analogy: when the path is complete, flow can continue around the loop.'));
+  updateMotor();
+
+  const magnetSlider = document.getElementById('magnetSlider');
+  const magnet = document.getElementById('magnet');
+  const reedStatus = document.getElementById('reedStatus');
+  const reedFlow = document.getElementById('reedFlow');
+  const reedLed = document.getElementById('reedLed');
+  const reedLedGlow = document.getElementById('reedLedGlow');
+  const leftContact = document.getElementById('reedContactLeft');
+  const rightContact = document.getElementById('reedContactRight');
+  function updateReed() {
+    const n = Number(magnetSlider.value);
+    const closed = n >= 58;
+    const x = 500 - n * 2;
+    magnet.setAttribute('transform', `translate(${x} 205)`);
+    document.getElementById('magnetDistance').textContent = n < 25 ? 'Far away' : n < 58 ? 'Getting closer' : 'Close enough!';
+    reedStatus.textContent = closed ? 'Switch is CLOSED' : 'Switch is OPEN';
+    reedFlow.style.opacity = closed ? '1' : '0';
+    reedLed.style.fill = closed ? '#ff555f' : '#7f8d9c';
+    reedLed.style.filter = closed ? 'drop-shadow(0 0 12px #ff5555)' : 'none';
+    reedLedGlow.style.opacity = closed ? '.75' : '0';
+    leftContact.setAttribute('d', closed ? 'M322 130 L338 130' : 'M322 130 L326 130');
+    rightContact.setAttribute('d', closed ? 'M338 130 L354 130' : 'M350 130 L354 130');
+    document.getElementById('reedContactLabel').textContent = closed ? 'CONTACTS TOUCHING' : 'CONTACTS APART';
+    document.getElementById('reedContactLabel').setAttribute('fill', closed ? '#168653' : '#dc5360');
+    leftContact.setAttribute('stroke', closed ? '#20a56b' : '#dc5360');
+    rightContact.setAttribute('stroke', closed ? '#20a56b' : '#dc5360');
+    document.getElementById('reedFeedback').textContent = closed ? 'Click! The magnet is close enough to bring the contacts together. The circuit is complete, current flows, and the LED lights up.' : 'The magnet is not close enough yet. The contacts stay apart, like an open valve, so the circuit is broken and the LED stays off.';
+  }
+  magnetSlider.addEventListener('input', updateReed);
+  document.getElementById('reedExplain').addEventListener('click', () => say('Just like the switch in the first circuit, a reed switch opens or closes the loop. The difference is that a magnet controls it. A reed switch is a tiny switch sealed inside a glass tube. Inside are two thin metal contacts. When a magnet comes close, its magnetic field makes the contacts move together. That closes the circuit, like closing a valve in our water-pipe analogy, so electric current can flow and the LED lights up. Move the magnet away and the contacts separate again. The circuit opens and the LED turns off. The magnet does not need to touch the switch!'));
+  document.getElementById('reedChallenge').addEventListener('click', () => say('Science challenge! Start with the magnet far away. Move it closer very slowly. Can you find the point where the LED turns on? Now move it away again. Does the LED turn off? You have discovered how a magnetic field can control an electrical switch without touching it!'));
+  updateReed();
+})();
+</script>
+</body>
+</html>
