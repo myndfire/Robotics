@@ -2,6 +2,13 @@
 
 Host-side Python client library for ESP32-S3 embedded system firmware services. Provides a reusable async class for communicating with ESP32-S3 firmware over **BLE** (Bluetooth Low Energy).
 
+## Prerequisites
+
+- Python 3.10+
+- `uv` package manager
+- Bluetooth enabled on the host
+- An ESP32-S3 running the current ApiBLE firmware
+
 ## Install
 
 ```bash
@@ -16,11 +23,18 @@ cd /path/to/Robotics/python-libs
 uv pip install -e .
 ```
 
+For the host test environment, use the `test/host` project instead:
+
+```bash
+cd /path/to/Robotics/test/host
+uv sync
+```
+
 ## Modules Overview
 
 | Module | Protocol | Firmware Service | What it controls |
 |---|---|---|---|
-| `api_ble` | BLE GATT | ApiBLE | Unified: HardwareControl + Camera + Microphone + Config |
+| `api_ble` | BLE GATT | ApiBLE | Unified: HardwareControl + Camera + Microphone + Speaker + Config |
 
 ## Usage
 
@@ -41,15 +55,20 @@ async def main():
     await api.capture_with_flash("night.jpg")
 
     # Microphone (AA00)
+    await api.set_microphone_settings(gain=800, sample_rate=16000)
     await api.record_audio("recording.wav", duration_ms=3000)
-    await api.set_microphone_settings(gain=200)
 
-    # GPIO (HC00)
-    await api.gpio.set_mode(1, "out")
-    await api.gpio.set(1, 1)
-    value = await api.gpio.get(14)
+    # Speaker (AB00)
+    await api.set_speaker_settings(volume=100)
+    await api.play_speaker_wav("recording.wav")  # waits for play_done
+    await api.play_speaker_wav("notice.wav", wait=False)  # keeps playing
+
+    # GPIO (HC00) — GPIO 40 is the only unreserved pin
+    await api.gpio.set_mode(40, "out")
+    await api.gpio.set(40, 1)
+    value = await api.gpio.get(40)
     await api.gpio.set_timed(
-        pin=14, value=0, duration_sec=5, final_value=1
+        pin=40, value=0, duration_sec=5, final_value=1
     )
     await api.gpio.state()
     print(api.drain_events())
@@ -63,6 +82,29 @@ async def main():
 
 asyncio.run(main())
 ```
+
+### Speaker async workflow
+
+`play_speaker()` is event-driven: it waits for `play_done`, `stopped`, or
+`error` on the AB04 notification channel. `wait=False` returns immediately and
+playback continues after the client disconnects.
+
+```python
+# Fire-and-forget
+await api.play_speaker_wav("notice.wav", wait=False)
+await api.disconnect()
+
+# Reconnect later and resume monitoring
+await api.connect()
+status = await api.get_speaker_status()
+if status["state"] == "playing":
+    result = await api.wait_for_speaker()
+    print(result)
+```
+
+If the BLE link drops while a playback future is pending, that future fails with
+a disconnect error, but the ESP32 keeps playing. Reconnect and use
+`get_speaker_status()` / `wait_for_speaker()` to resynchronize.
 
 ## API Reference
 
@@ -85,6 +127,15 @@ asyncio.run(main())
 | `set_microphone_settings(**kwargs)` | `sample_rate, duration_ms, gain, ...` | `None` | Update microphone settings |
 | `get_microphone_params()` | — | `dict` | Read valid microphone settings schema |
 | `get_microphone_info()` | — | `dict` | Read last recording metadata |
+| `upload_speaker_wav(path)` | `path: str` | `dict` | Upload a PCM WAV clip |
+| `play_speaker(wait)` | `wait: bool = True` | `dict` | Play the uploaded clip |
+| `play_speaker_wav(path, wait)` | `path: str`, `wait: bool = True` | `dict` | Upload and play |
+| `stop_speaker()` | — | `None` | Stop playback |
+| `clear_speaker()` | — | `None` | Free the uploaded clip |
+| `wait_for_speaker(timeout)` | `timeout: float` | `dict` | Wait for playback completion |
+| `get_speaker_status()` | — | `dict` | Read speaker state/events |
+| `get_speaker_settings()` / `set_speaker_settings(**kwargs)` | `volume` | `dict` / `None` | Read/update speaker settings |
+| `get_speaker_params()` | — | `dict` | Read valid speaker settings schema |
 | `gpio.set(pin, value)` | `pin: int, value: int` | `CommandResult` | Drive a GPIO output |
 | `gpio.get(pin)` | `pin: int` | `CommandResult` | Read a GPIO pin |
 | `gpio.set_mode(pin, mode)` | `pin: int, mode: str` | `CommandResult` | GPIO mode: `"out"`, `"in"`, `"ain"` |
@@ -148,6 +199,30 @@ Recording settings are persisted in NVS namespace `"mic"`:
 
 The firmware applies a 100 Hz high-pass filter before sending audio.
 
+### Speaker Service (`0000AB00-0000-1000-8000-00805F9B34FB`)
+
+| Characteristic | UUID | Properties | Purpose |
+|---|---|---|---|
+| Control (AB01) | `...AB01` | Write | Commands: `play`, `stop`, `clear` |
+| Settings (AB02) | `...AB02` | Write+Read | `volume=70` |
+| Audio (AB03) | `...AB03` | Write | Chunked WAV upload; first write has a 4-byte LE total size |
+| Status (AB04) | `...AB04` | Read+Notify | State/event JSON |
+| Params (AB05) | `...AB05` | Read | Valid settings schema |
+
+Upload protocol:
+
+1. Host writes `[4-byte total WAV size][first chunk]` to AB03.
+2. Host writes the remaining chunks.
+3. Firmware sends `upload_done` or `upload_error` on AB04.
+4. Host writes `play` to AB01.
+5. Firmware sends `play_started`, then `play_done`, `stopped`, or `error`.
+
+WAV requirements: PCM, 16-bit, mono or stereo, 8–48 kHz, max 2 MB. The client
+waits on AB04 notifications rather than polling.
+
+Playback continues after BLE disconnect. Status notifications require an active
+connection; reconnect and call `get_speaker_status()` or `wait_for_speaker()`.
+
 ### HardwareControl Service (`0000AC00-0000-1000-8000-00805F9B34FB`)
 
 | Characteristic | UUID | Properties | Purpose |
@@ -158,7 +233,7 @@ The firmware applies a 100 Hz high-pass filter before sending audio.
 
 Example:
 ```json
-{"id":43,"op":"gpio.set_timed","pin":14,"value":0,"duration_ms":5000,"final_value":1}
+{"id":43,"op":"gpio.set_timed","pin":40,"value":0,"duration_ms":5000,"final_value":1}
 ```
 
 `gpio.set_timed` requires all fields. The device owns the timer and emits a
@@ -180,24 +255,45 @@ Type auto-detection on first write:
 
 ## Testing
 
-See `../test/host/` for integration tests:
+Unit tests use only the standard library:
+
+```bash
+cd python-libs
+uv run python -m unittest discover -s tests -v
+```
+
+Hardware integration tests live in `../test/host/`:
 
 ```bash
 cd ../test/host
 uv sync
 uv run python test_api_ble.py --snapshot
-uv run python test_api_ble.py --stream 3
-uv run python test_api_ble.py --config tenant_id=abc
+uv run python test_api_ble.py --record-ms 3000 --record mic.wav
+uv run python test_api_ble.py --speaker-volume 100 --play-wav mic.wav
+uv run python test_api_ble.py --gpio-state
 ```
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `Microphone unavailable` / `Speaker unavailable` | Reflash current ApiBLE firmware; the services are optional |
+| `Not connected` | Call `await api.connect()` first |
+| Speaker future never completes | Stay connected while waiting, or reconnect and read AB04 |
+| Quiet mic recording | Raise `gain` to 800; see `../docs/hardware.md` |
+| Quiet speaker | Use 5 V VIN and a 4 Ω ≥3 W speaker; set volume 100 |
+| `pin_reserved` | GPIO 1/14/41/42/47/48 are audio pins; use GPIO 40 |
 
 ## Dependencies
 
-- Python >= 3.11
+- Python >= 3.10
 - `bleak` >= 0.22 (BLE client, async)
 
 ## Related
 
 - [Robotics root README](../README.md) — Full project overview
+- [docs/hardware.md](../docs/hardware.md) — Pin map, wiring, power, audio troubleshooting
+- [ApiBLE README](../firmware/apps/ApiBLE/README.md) — Firmware setup, tests, and Python examples
 - [camera_agent README](../camera_agent/README.md) — AI agent that uses this library
 - [test/host README](../test/host/README.md) — Detailed test documentation
 - [Firmware device drivers](../firmware/device_drivers/) — C++ drivers this library talks to

@@ -2,8 +2,9 @@
 """CLI test tool for the unified ApiBLE firmware over BLE.
 
 Communicates with an ESP32-S3 running ApiBLE — advertises as "ApiBLE",
-delivers structured GPIO control, camera snapshots, and extensible typed
-config via three BLE services (HC00, CA00, CF00).
+delivers structured GPIO control, camera snapshots, microphone clips,
+speaker playback, and extensible typed config via five BLE services
+(HC00, CA00, AA00, AB00, CF00).
 
 ── Quick Start ───────────────────────────────────────────────────
 
@@ -22,10 +23,16 @@ config via three BLE services (HC00, CA00, CF00).
        uv run python test_api_ble.py --camera-settings     # read settings
        uv run python test_api_ble.py --set-cam quality=10  # change setting
        uv run python test_api_ble.py --chunk-delay-ms 2    # tune BLE throughput
-     uv run python test_api_ble.py --pin 1:out           # configure GPIO
-     uv run python test_api_ble.py --set-pin 1:1         # GPIO HIGH
-     uv run python test_api_ble.py --get-pin 14          # read GPIO 14
-     uv run python test_api_ble.py --gpio-timed 14:0:5000:1 --wait 6
+       uv run python test_api_ble.py --record test.wav     # record audio
+       uv run python test_api_ble.py --record-ms 2000 --record test.wav
+       uv run python test_api_ble.py --mic-settings        # read mic settings
+       uv run python test_api_ble.py --set-mic gain=200    # change mic setting
+       uv run python test_api_ble.py --play-wav test.wav   # upload + play
+       uv run python test_api_ble.py --play-wav test.wav --no-wait
+     uv run python test_api_ble.py --pin 40:out          # configure GPIO
+     uv run python test_api_ble.py --set-pin 40:1        # GPIO HIGH
+     uv run python test_api_ble.py --get-pin 40          # read GPIO 40
+     uv run python test_api_ble.py --gpio-timed 40:0:5000:1 --wait 6
      uv run python test_api_ble.py --config tenant_id=abc,user_id=xyz
        uv run python test_api_ble.py --show-config         # read all config
        uv run python test_api_ble.py --schema              # read config schema
@@ -46,13 +53,27 @@ config via three BLE services (HC00, CA00, CF00).
       CA04 Read   — frame info JSON
       CA05 Read   — params schema JSON
 
+    Microphone AA00:
+      AA01 Write  — "record", "record:<ms>", "stop"
+      AA02 Write+Read — settings string
+      AA03 Notify — chunked WAV (4-byte LE header)
+      AA04 Read   — recording info JSON
+      AA05 Read   — params schema JSON
+
+    Speaker AB00:
+      AB01 Write  — "play", "stop", "clear"
+      AB02 Write+Read — settings string
+      AB03 Write  — chunked WAV upload (4-byte LE total size first)
+      AB04 Read+Notify — status/event JSON
+      AB05 Read   — params schema JSON
+
     Hardware HC00:
       AC01 Write  — JSON command
       AC02 Notify — JSON response and gpio.final events
       AC03 Read   — JSON capabilities
 
       Example command:
-        {"id":43,"op":"gpio.set_timed","pin":14,"value":0,
+        {"id":43,"op":"gpio.set_timed","pin":40,"value":0,
          "duration_ms":5000,"final_value":1}
 
     Config  CF00:
@@ -99,16 +120,60 @@ async def main():
     camera.add_argument("--cam-params", action="store_true",
                         help="Read valid camera settings schema")
 
+    # Microphone
+    mic = parser.add_argument_group("Microphone (AA00)")
+    mic.add_argument("--record", type=str, default=None, metavar="FILE",
+                     help="Record a WAV clip (default filename: recording.wav)")
+    mic.add_argument("--record-ms", type=int, default=None, metavar="MS",
+                     help="Recording duration for --record (default: firmware setting)")
+    mic.add_argument("--stop-record", action="store_true",
+                     help="Stop an in-progress recording")
+    mic.add_argument("--mic-settings", action="store_true",
+                     help="Read microphone settings")
+    mic.add_argument("--set-mic", type=str, default=None, metavar="KEY=VAL,...",
+                     help="Update microphone settings (e.g., sample_rate=16000,gain=200)")
+    mic.add_argument("--mic-params", action="store_true",
+                     help="Read microphone settings schema")
+    mic.add_argument("--mic-info", action="store_true",
+                     help="Read last recording info")
+
+    # Speaker
+    speaker = parser.add_argument_group("Speaker (AB00)")
+    speaker.add_argument("--play-wav", type=str, default=None, metavar="FILE",
+                         help="Upload and play a WAV file")
+    speaker.add_argument("--upload-wav", type=str, default=None, metavar="FILE",
+                         help="Upload a WAV file without playing")
+    speaker.add_argument("--play-speaker", action="store_true",
+                         help="Play the already-uploaded clip")
+    speaker.add_argument("--no-wait", action="store_true",
+                         help="Return immediately after starting playback")
+    speaker.add_argument("--stop-speaker", action="store_true",
+                         help="Stop speaker playback")
+    speaker.add_argument("--wait-speaker", action="store_true",
+                         help="Wait for current playback to finish")
+    speaker.add_argument("--clear-speaker", action="store_true",
+                         help="Free the uploaded speaker clip")
+    speaker.add_argument("--speaker-volume", type=int, default=None, metavar="N",
+                         help="Set speaker volume (0-100)")
+    speaker.add_argument("--speaker-settings", action="store_true",
+                         help="Read speaker settings")
+    speaker.add_argument("--set-speaker", type=str, default=None, metavar="KEY=VAL,...",
+                         help="Update speaker settings (e.g., volume=80)")
+    speaker.add_argument("--speaker-status", action="store_true",
+                         help="Read speaker status")
+    speaker.add_argument("--speaker-params", action="store_true",
+                         help="Read speaker settings schema")
+
     # GPIO
     gpio = parser.add_argument_group("GPIO (HC00)")
     gpio.add_argument("--pin", type=str, default=None,
-                      help='Configure pin mode. Format: "1:out" or "14:ain"')
+                      help='Configure pin mode. Format: "40:out"')
     gpio.add_argument("--set-pin", type=str, default=None,
-                      help='Digital write. Format: "1:1" (HIGH) or "1:0" (LOW)')
+                      help='Digital write. Format: "40:1" (HIGH) or "40:0" (LOW)')
     gpio.add_argument("--get-pin", type=str, default=None,
-                      help='Read pin. Format: "14"')
+                      help='Read pin. Format: "40"')
     gpio.add_argument("--gpio-timed", type=str, default=None,
-                      help='Timed set. Format: "14:0:5000:1" '
+                      help='Timed set. Format: "40:0:5000:1" '
                            '(pin:value:duration_ms:final_value)')
     gpio.add_argument("--gpio-state", action="store_true",
                       help="Read full GPIO state")
@@ -133,6 +198,12 @@ async def main():
         args.snapshot is not None, args.stream > 0, args.flash,
         args.camera_settings, args.set_cam, args.cam_params, args.chunk_delay_ms is not None,
         args.chunk_size is not None, args.ble_mtu is not None,
+        args.record is not None, args.record_ms is not None, args.stop_record,
+        args.mic_settings, args.set_mic, args.mic_params, args.mic_info,
+        args.play_wav, args.upload_wav, args.play_speaker,
+        args.stop_speaker, args.wait_speaker, args.clear_speaker,
+        args.speaker_volume is not None, args.speaker_settings,
+        args.set_speaker, args.speaker_status, args.speaker_params,
         args.pin, args.set_pin, args.get_pin, args.gpio_timed,
         args.gpio_state, args.wait > 0,
         args.config, args.show_config, args.schema, args.clear_config
@@ -175,6 +246,87 @@ async def main():
         elif args.snapshot:
             await client.capture(args.snapshot)
 
+        # ── Microphone ──────────────────────────────────────────
+        if args.set_mic:
+            settings = {}
+            for pair in args.set_mic.split(","):
+                if "=" in pair:
+                    k, v = pair.split("=", 1)
+                    settings[k.strip()] = v.strip()
+            await client.set_microphone_settings(**settings)
+
+        if args.mic_settings:
+            settings = await client.get_microphone_settings()
+            print(json.dumps(settings, indent=2))
+
+        if args.mic_params:
+            params = await client.get_microphone_params()
+            print(json.dumps(params, indent=2))
+
+        if args.stop_record:
+            await client.stop_recording()
+            print("Stop requested")
+
+        if args.record or args.record_ms is not None:
+            info = await client.record_audio(
+                args.record or "recording.wav",
+                duration_ms=args.record_ms,
+            )
+            print(json.dumps(info, indent=2))
+
+        if args.mic_info:
+            info = await client.get_microphone_info()
+            print(json.dumps(info, indent=2))
+
+        # ── Speaker ─────────────────────────────────────────────
+        if args.set_speaker:
+            settings = {}
+            for pair in args.set_speaker.split(","):
+                if "=" in pair:
+                    k, v = pair.split("=", 1)
+                    settings[k.strip()] = v.strip()
+            await client.set_speaker_settings(**settings)
+
+        if args.speaker_volume is not None:
+            await client.set_speaker_settings(volume=args.speaker_volume)
+
+        if args.speaker_settings:
+            settings = await client.get_speaker_settings()
+            print(json.dumps(settings, indent=2))
+
+        if args.speaker_params:
+            params = await client.get_speaker_params()
+            print(json.dumps(params, indent=2))
+
+        if args.upload_wav:
+            info = await client.upload_speaker_wav(args.upload_wav)
+            print(json.dumps(info, indent=2))
+
+        if args.play_wav:
+            info = await client.play_speaker_wav(
+                args.play_wav, wait=not args.no_wait
+            )
+            print(json.dumps(info, indent=2))
+        elif args.play_speaker:
+            info = await client.play_speaker(wait=not args.no_wait)
+            print(json.dumps(info, indent=2))
+
+        if args.stop_speaker:
+            await client.stop_speaker()
+            print("Stop requested")
+
+        if args.wait_speaker:
+            info = await client.wait_for_speaker()
+            print(json.dumps(info, indent=2))
+
+        if args.clear_speaker:
+            await client.clear_speaker()
+            print("Clear requested")
+
+        if args.speaker_status:
+            status = await client.get_speaker_status()
+            print(json.dumps(status, indent=2))
+
         # ── GPIO ────────────────────────────────────────────────
         if args.pin:
             parts = args.pin.split(":")
@@ -182,7 +334,7 @@ async def main():
                 result = await client.gpio.set_mode(int(parts[0]), parts[1])
                 print("ok" if result.ok else f"error: {result.error}")
             else:
-                print("Invalid pin format. Use: --pin 1:out")
+                print("Invalid pin format. Use: --pin 40:out")
 
         if args.set_pin:
             parts = args.set_pin.split(":")
@@ -190,7 +342,7 @@ async def main():
                 result = await client.gpio.set(int(parts[0]), int(parts[1]))
                 print("ok" if result.ok else f"error: {result.error}")
             else:
-                print("Invalid set-pin format. Use: --set-pin 1:1")
+                print("Invalid set-pin format. Use: --set-pin 40:1")
 
         if args.get_pin:
             pin = int(args.get_pin)
@@ -217,7 +369,7 @@ async def main():
             else:
                 print(
                     "Invalid gpio-timed format. "
-                    "Use: --gpio-timed 14:0:5000:1"
+                    "Use: --gpio-timed 40:0:5000:1"
                 )
 
         if args.gpio_state:

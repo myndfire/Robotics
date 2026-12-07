@@ -1,0 +1,10 @@
+{
+  "name": "SpeakerController",
+  "version": "1.0.0",
+  "description": "MAX98357A I2S class-D amplifier driver — master TX on ESP32-S3, 16-bit stereo output with mono duplication and digital volume. Uses the ESP-IDF legacy I2S driver bundled with Arduino-ESP32.",
+  "authors": {
+    "name": "MoistureMonitorAgent"
+  },
+  "frameworks": "arduino",
+  "platforms": "espressif32"
+}

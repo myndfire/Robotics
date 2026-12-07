@@ -6,6 +6,7 @@ Provides access to:
   - HardwareControl (HC00) — structured JSON GPIO control
   - Camera          (CA00) — snapshots, flash snapshots, settings, chunked JPEG
   - Microphone      (AA00) — WAV clip recording, settings, chunked audio
+  - Speaker         (AB00) — WAV clip upload, playback, async status
   - Config          (CF00) — extensible typed NVS configuration
 
 Protocol:
@@ -13,6 +14,7 @@ Protocol:
       Hardware HC00: 0000AC00-0000-1000-8000-00805F9B34FB
       Camera   CA00: 0000CA00-0000-1000-8000-00805F9B34FB
       Microphone AA00: 0000AA00-0000-1000-8000-00805F9B34FB
+      Speaker  AB00: 0000AB00-0000-1000-8000-00805F9B34FB
       Config   CF00: 0000CF00-0000-1000-8000-00805F9B34FB
 
     HardwareControl characteristics:
@@ -34,6 +36,13 @@ Protocol:
       AA04 Read   — recording info JSON
       AA05 Read   — settings params schema
 
+    Speaker characteristics:
+      AB01 Write  — "play", "stop", "clear"
+      AB02 Write+Read — settings string (volume)
+      AB03 Write  — chunked WAV upload (4-byte LE total size on first write)
+      AB04 Read+Notify — status/event JSON
+      AB05 Read   — settings params schema
+
     Config characteristics:
       CF01 Write  — "key=val,key=val,..."
       CF02 Read   — full state string
@@ -47,6 +56,7 @@ import json
 import math
 import struct
 import time
+import wave
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
@@ -62,6 +72,7 @@ except ImportError:
 HARDWARE_SERVICE_UUID   = "0000ac00-0000-1000-8000-00805f9b34fb"
 CAMERA_SERVICE_UUID     = "0000ca00-0000-1000-8000-00805f9b34fb"
 MICROPHONE_SERVICE_UUID = "0000aa00-0000-1000-8000-00805f9b34fb"
+SPEAKER_SERVICE_UUID    = "0000ab00-0000-1000-8000-00805f9b34fb"
 CONFIG_SERVICE_UUID     = "0000cf00-0000-1000-8000-00805f9b34fb"
 
 # HardwareControl
@@ -90,6 +101,19 @@ MC_PARAMS_CHAR   = "0000aa05-0000-1000-8000-00805f9b34fb"
 # Microphone commands
 MC_CMD_RECORD = b"record"
 MC_CMD_STOP   = b"stop"
+
+# Speaker
+SP_CONTROL_CHAR  = "0000ab01-0000-1000-8000-00805f9b34fb"
+SP_SETTINGS_CHAR = "0000ab02-0000-1000-8000-00805f9b34fb"
+SP_AUDIO_CHAR    = "0000ab03-0000-1000-8000-00805f9b34fb"
+SP_STATUS_CHAR   = "0000ab04-0000-1000-8000-00805f9b34fb"
+SP_PARAMS_CHAR   = "0000ab05-0000-1000-8000-00805f9b34fb"
+
+SP_CMD_PLAY  = b"play"
+SP_CMD_STOP  = b"stop"
+SP_CMD_CLEAR = b"clear"
+
+SP_MAX_WAV_BYTES = 2_000_000
 
 # Config
 CF_CONTROL_CHAR   = "0000cf01-0000-1000-8000-00805f9b34fb"
@@ -156,7 +180,7 @@ class GpioController:
 
 
 class ApiBleClient:
-    """Unified BLE client for ApiBLE firmware (HardwareControl + Camera + Microphone + Config)."""
+    """Unified BLE client for ApiBLE firmware (HardwareControl + Camera + Microphone + Speaker + Config)."""
 
     def __init__(self, device_name="ApiBLE", timeout=10.0, chunk_timeout=5.0):
         self._device_name = device_name
@@ -172,6 +196,11 @@ class ApiBleClient:
         self._audio_total = 0
         self._audio_event = None
         self._mic_available = False
+
+        self._speaker_available = False
+        self._speaker_status: dict[str, Any] = {}
+        self._speaker_waiter: asyncio.Future | None = None
+        self._speaker_wait_events: set[str] = set()
 
         self._hc_available = False
         self._hc_mtu = 0
@@ -240,6 +269,19 @@ class ApiBleClient:
             self._mic_available = False
             print(f"Microphone unavailable: {exc}")
 
+        # Subscribe to speaker status notifications
+        self._speaker_status = {}
+        self._speaker_waiter = None
+        self._speaker_wait_events.clear()
+        try:
+            await self._client.start_notify(
+                SP_STATUS_CHAR, self._on_speaker_notify
+            )
+            self._speaker_available = True
+        except Exception as exc:
+            self._speaker_available = False
+            print(f"Speaker unavailable: {exc}")
+
         self._hc_mtu = getattr(self._client, "mtu_size", 0) or 0
         self._hc_pending.clear()
         self._hc_events.clear()
@@ -255,6 +297,12 @@ class ApiBleClient:
 
         if self._hc_available:
             await self._load_capabilities()
+
+        if self._speaker_available:
+            try:
+                await self.get_speaker_status()
+            except Exception:
+                pass
 
         try:
             mtu = getattr(self._client, "mtu_size", 0) or 0
@@ -283,7 +331,12 @@ class ApiBleClient:
         client = self._client
         if client is not None:
             if getattr(client, "is_connected", False):
-                for char in (CA_FRAME_CHAR, MC_AUDIO_CHAR, HC_RESPONSE_CHAR):
+                for char in (
+                    CA_FRAME_CHAR,
+                    MC_AUDIO_CHAR,
+                    SP_STATUS_CHAR,
+                    HC_RESPONSE_CHAR,
+                ):
                     try:
                         await client.stop_notify(char)
                     except Exception:
@@ -296,8 +349,21 @@ class ApiBleClient:
             if not future.done():
                 future.set_exception(RuntimeError("BLE disconnected"))
         self._hc_pending.clear()
+
+        waiter = self._speaker_waiter
+        if waiter is not None and not waiter.done():
+            waiter.set_exception(
+                RuntimeError(
+                    "BLE disconnected; playback may continue on the device. "
+                    "Reconnect and use get_speaker_status()/wait_for_speaker()."
+                )
+            )
+        self._speaker_waiter = None
+        self._speaker_wait_events.clear()
+
         self._hc_available = False
         self._mic_available = False
+        self._speaker_available = False
         self.capabilities = None
 
     # ── Camera: Frame chunk reception ───────────────────────────
@@ -329,6 +395,24 @@ class ApiBleClient:
         total = sum(len(c) for c in self._audio_chunks)
         if total >= self._audio_total and self._audio_event is not None:
             self._audio_event.set()
+
+    def _on_speaker_notify(self, sender, data):
+        """Handle AB04 status and completion events."""
+        try:
+            payload = json.loads(bytes(data).decode())
+        except Exception as exc:
+            print(f"Speaker: invalid notification: {exc}")
+            return
+
+        self._speaker_status = payload
+        event = payload.get("event")
+        waiter = self._speaker_waiter
+        if (
+            waiter is not None
+            and not waiter.done()
+            and event in self._speaker_wait_events
+        ):
+            waiter.set_result(payload)
 
     async def _request_frame(self, command: bytes) -> bytes:
         """Send one camera command and return the assembled JPEG."""
@@ -533,6 +617,324 @@ class ApiBleClient:
         except Exception as e:
             print(f"Error reading microphone info: {e}")
             return {}
+
+    # ── Speaker: Status/events ─────────────────────────────────
+
+    def _arm_speaker_waiter(self, events):
+        if self._speaker_waiter is not None and not self._speaker_waiter.done():
+            self._speaker_waiter.cancel()
+        loop = asyncio.get_running_loop()
+        self._speaker_waiter = loop.create_future()
+        self._speaker_wait_events = set(events)
+        return self._speaker_waiter
+
+    def _clear_speaker_waiter(self):
+        self._speaker_waiter = None
+        self._speaker_wait_events = set()
+
+    async def _await_speaker_event(self, future, timeout):
+        try:
+            return await asyncio.wait_for(future, timeout)
+        except asyncio.TimeoutError:
+            raise RuntimeError("Timed out waiting for speaker event")
+        finally:
+            self._clear_speaker_waiter()
+
+    async def get_speaker_status(self) -> dict:
+        """Read the current AB04 status JSON."""
+        if not self.is_connected:
+            raise RuntimeError("Not connected")
+        if not self._speaker_available:
+            raise RuntimeError(
+                "Speaker service unavailable; reflash ApiBLE firmware."
+            )
+        try:
+            raw = await self._client.read_gatt_char(SP_STATUS_CHAR)
+            payload = json.loads(bytes(raw).decode())
+            self._speaker_status = payload
+            return payload
+        except Exception as exc:
+            raise RuntimeError(f"Failed to read speaker status: {exc}")
+
+    async def get_speaker_settings(self) -> dict:
+        """Read speaker settings."""
+        if not self.is_connected:
+            raise RuntimeError("Not connected")
+        if not self._speaker_available:
+            raise RuntimeError(
+                "Speaker service unavailable; reflash ApiBLE firmware."
+            )
+        try:
+            raw = await self._client.read_gatt_char(SP_SETTINGS_CHAR)
+            text = bytes(raw).decode()
+            settings = {}
+            for pair in text.split(","):
+                if "=" in pair:
+                    k, v = pair.split("=", 1)
+                    settings[k.strip()] = v.strip()
+            return settings
+        except Exception as exc:
+            raise RuntimeError(f"Failed to read speaker settings: {exc}")
+
+    async def set_speaker_settings(self, **settings):
+        """Update speaker settings."""
+        if not self.is_connected:
+            raise RuntimeError("Not connected")
+        if not self._speaker_available:
+            raise RuntimeError(
+                "Speaker service unavailable; reflash ApiBLE firmware."
+            )
+        payload = ",".join(f"{k}={v}" for k, v in settings.items())
+        await self._client.write_gatt_char(
+            SP_SETTINGS_CHAR, payload.encode(), response=True
+        )
+        print(f"Speaker settings sent: {payload}")
+
+    async def get_speaker_params(self) -> dict:
+        """Read valid speaker setting keys and ranges."""
+        if not self.is_connected:
+            raise RuntimeError("Not connected")
+        if not self._speaker_available:
+            raise RuntimeError(
+                "Speaker service unavailable; reflash ApiBLE firmware."
+            )
+        try:
+            raw = await self._client.read_gatt_char(SP_PARAMS_CHAR)
+            return json.loads(bytes(raw).decode())
+        except Exception as exc:
+            raise RuntimeError(f"Failed to read speaker params: {exc}")
+
+    # ── Speaker: Upload/play ───────────────────────────────────
+
+    async def upload_speaker_wav(
+        self,
+        path,
+        progress=True,
+        timeout=180.0,
+    ) -> dict:
+        """Upload a PCM WAV file to the speaker buffer."""
+        if not self.is_connected:
+            raise RuntimeError("Not connected")
+        if not self._speaker_available:
+            raise RuntimeError(
+                "Speaker service unavailable; reflash ApiBLE firmware."
+            )
+
+        try:
+            with wave.open(path, "rb") as wav:
+                comptype = wav.getcomptype()
+                channels = wav.getnchannels()
+                sampwidth = wav.getsampwidth()
+                rate = wav.getframerate()
+        except Exception as exc:
+            raise RuntimeError(f"Could not read WAV '{path}': {exc}")
+
+        if (
+            comptype != "NONE"
+            or sampwidth != 2
+            or channels not in (1, 2)
+            or not (8000 <= rate <= 48000)
+        ):
+            raise RuntimeError(
+                "Unsupported WAV: need PCM 16-bit mono/stereo, 8-48 kHz. "
+                "Convert with: ffmpeg -i in.wav -ar 16000 -ac 1 "
+                "-sample_fmt s16 out.wav"
+            )
+
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError as exc:
+            raise RuntimeError(f"Could not read '{path}': {exc}")
+
+        if len(data) < 44:
+            raise RuntimeError("WAV file is too small")
+        if len(data) > SP_MAX_WAV_BYTES:
+            raise RuntimeError(
+                f"WAV is too large ({len(data)} bytes); max is "
+                f"{SP_MAX_WAV_BYTES} bytes"
+            )
+
+        status = await self.get_speaker_status()
+        if status.get("state") in ("playing", "uploading"):
+            raise RuntimeError(
+                f"Speaker is {status.get('state')}; wait or stop it first"
+            )
+
+        waiter = self._arm_speaker_waiter({"upload_done", "upload_error"})
+
+        mtu = getattr(self._client, "mtu_size", 0) or 23
+        chunk = max(20, min(512, int(mtu) - 3))
+        first_payload = max(1, chunk - 4)
+
+        try:
+            first = struct.pack("<I", len(data)) + data[:first_payload]
+            await self._client.write_gatt_char(
+                SP_AUDIO_CHAR, first, response=True
+            )
+
+            offset = first_payload
+            report_step = max(1, len(data) // 10)
+            next_report = report_step
+            while offset < len(data):
+                part = data[offset : offset + chunk]
+                await self._client.write_gatt_char(
+                    SP_AUDIO_CHAR, part, response=True
+                )
+                offset += len(part)
+                if progress and offset >= next_report:
+                    print(
+                        f"\r  Upload {offset}/{len(data)} bytes",
+                        end="",
+                        flush=True,
+                    )
+                    next_report += report_step
+            if progress:
+                print()
+
+            event = await self._await_speaker_event(waiter, timeout)
+        except RuntimeError:
+            self._clear_speaker_waiter()
+            raise
+        except Exception as exc:
+            self._clear_speaker_waiter()
+            raise RuntimeError(f"Speaker upload failed: {exc}")
+
+        if event.get("event") == "upload_error" or event.get("state") == "error":
+            raise RuntimeError(str(event.get("error", "upload_failed")))
+        return event
+
+    async def play_speaker(self, wait=True, timeout=None) -> dict:
+        """Play the uploaded clip."""
+        if not self.is_connected:
+            raise RuntimeError("Not connected")
+        if not self._speaker_available:
+            raise RuntimeError(
+                "Speaker service unavailable; reflash ApiBLE firmware."
+            )
+
+        if not wait:
+            status = await self.get_speaker_status()
+            state = status.get("state")
+            if state == "playing":
+                return status
+            if state != "ready":
+                raise RuntimeError(
+                    f"Speaker has no playable clip (state={state})"
+                )
+            await self._client.write_gatt_char(
+                SP_CONTROL_CHAR, SP_CMD_PLAY, response=True
+            )
+            result = dict(status)
+            result["state"] = "playing"
+            return result
+
+        waiter = self._arm_speaker_waiter({"play_done", "stopped", "error"})
+        try:
+            status = await self.get_speaker_status()
+
+            if waiter.done():
+                event = await self._await_speaker_event(waiter, 1.0)
+            else:
+                state = status.get("state")
+                if state == "playing":
+                    pass
+                elif state == "ready":
+                    await self._client.write_gatt_char(
+                        SP_CONTROL_CHAR, SP_CMD_PLAY, response=True
+                    )
+                else:
+                    raise RuntimeError(
+                        f"Speaker has no playable clip (state={state})"
+                    )
+
+                if timeout is None:
+                    timeout = (
+                        float(status.get("duration_ms", 0)) / 1000.0 + 15.0
+                    )
+                event = await self._await_speaker_event(waiter, timeout)
+        except Exception:
+            self._clear_speaker_waiter()
+            raise
+
+        if event.get("event") == "error" or event.get("state") == "error":
+            raise RuntimeError(str(event.get("error", "playback_failed")))
+        return event
+
+    async def play_speaker_wav(self, path, wait=True, progress=True) -> dict:
+        """Upload and play a WAV file."""
+        await self.upload_speaker_wav(path, progress=progress)
+        return await self.play_speaker(wait=wait)
+
+    async def stop_speaker(self):
+        """Stop playback. The device may continue if the BLE link drops."""
+        if not self.is_connected:
+            raise RuntimeError("Not connected")
+        if not self._speaker_available:
+            raise RuntimeError(
+                "Speaker service unavailable; reflash ApiBLE firmware."
+            )
+        await self._client.write_gatt_char(
+            SP_CONTROL_CHAR, SP_CMD_STOP, response=True
+        )
+
+    async def clear_speaker(self):
+        """Free the uploaded speaker clip."""
+        if not self.is_connected:
+            raise RuntimeError("Not connected")
+        if not self._speaker_available:
+            raise RuntimeError(
+                "Speaker service unavailable; reflash ApiBLE firmware."
+            )
+        await self._client.write_gatt_char(
+            SP_CONTROL_CHAR, SP_CMD_CLEAR, response=True
+        )
+
+    async def wait_for_speaker(self, timeout=None) -> dict:
+        """Wait for the current playback to finish or fail."""
+        if not self.is_connected:
+            raise RuntimeError("Not connected")
+        if not self._speaker_available:
+            raise RuntimeError(
+                "Speaker service unavailable; reflash ApiBLE firmware."
+            )
+
+        waiter = self._arm_speaker_waiter({"play_done", "stopped", "error"})
+        try:
+            status = await self.get_speaker_status()
+
+            if waiter.done():
+                event = await self._await_speaker_event(waiter, 1.0)
+            else:
+                state = status.get("state")
+                if state == "playing":
+                    if timeout is None:
+                        timeout = (
+                            float(status.get("duration_ms", 0)) / 1000.0
+                            + 15.0
+                        )
+                    event = await self._await_speaker_event(waiter, timeout)
+                elif state == "ready":
+                    self._clear_speaker_waiter()
+                    return status
+                elif state == "error":
+                    self._clear_speaker_waiter()
+                    raise RuntimeError(
+                        str(status.get("error", "speaker_error"))
+                    )
+                elif state == "uploading":
+                    self._clear_speaker_waiter()
+                    raise RuntimeError("Speaker upload is still in progress")
+                else:
+                    self._clear_speaker_waiter()
+                    return status
+        except Exception:
+            self._clear_speaker_waiter()
+            raise
+
+        if event.get("event") == "error" or event.get("state") == "error":
+            raise RuntimeError(str(event.get("error", "playback_failed")))
+        return event
 
     # ── HardwareControl ────────────────────────────────────────
 

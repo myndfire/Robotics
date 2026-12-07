@@ -6,6 +6,9 @@ designed internally. It is a design document, not an API reference — see
 [`README.md`](README.md), [`apps/README.md`](apps/README.md),
 [`services/README.md`](services/README.md), and
 [`device_drivers/README.md`](device_drivers/README.md) for per-directory usage.
+For setup, wiring, tests, and Python examples, see
+[`apps/ApiBLE/README.md`](apps/ApiBLE/README.md) and
+[`../docs/hardware.md`](../docs/hardware.md).
 
 ## Contents
 
@@ -18,13 +21,14 @@ designed internally. It is a design document, not an API reference — see
 7. [BLE service map](#ble-service-map)
 8. [Camera pipeline](#camera-pipeline)
 9. [Microphone pipeline](#microphone-pipeline)
-10. [GPIO pipeline](#gpio-pipeline)
-11. [Configuration pipeline](#configuration-pipeline)
-12. [Queueing model](#queueing-model)
-13. [Concurrency and resources](#concurrency-and-resources)
-14. [Persistence map](#persistence-map)
-15. [Constraints and extension points](#constraints-and-extension-points)
-16. [Source map](#source-map)
+10. [Speaker pipeline](#speaker-pipeline)
+11. [GPIO pipeline](#gpio-pipeline)
+12. [Configuration pipeline](#configuration-pipeline)
+13. [Queueing model](#queueing-model)
+14. [Concurrency and resources](#concurrency-and-resources)
+15. [Persistence map](#persistence-map)
+16. [Constraints and extension points](#constraints-and-extension-points)
+17. [Source map](#source-map)
 
 ## Design principles
 
@@ -66,6 +70,7 @@ flowchart TB
         subgraph Drivers["Device drivers — hardware abstraction"]
             CAM["CameraController"]
             MIC["MicrophoneController"]
+            SPK["SpeakerController"]
             STO["StorageController"]
             DIS["DisplayController"]
             ADC["AdcController"]
@@ -74,7 +79,7 @@ flowchart TB
             REL["RelayController"]
         end
 
-        HW["Hardware<br/>camera · I2S mic · GPIO · I2C OLED · relay · sensors"]
+        HW["Hardware<br/>camera · I2S mic · I2S speaker · GPIO · I2C OLED · relay · sensors"]
     end
 
     AGENT -->|"BLE"| MAIN
@@ -112,7 +117,7 @@ lib_extra_dirs = ../../device_drivers
 
 | App | Services used | Drivers of note |
 |---|---|---|
-| `ApiBLE` | none (app-local BLE modules) | `CameraController`, `MicrophoneController`, `StorageController` |
+| `ApiBLE` | none (app-local BLE modules) | `CameraController`, `MicrophoneController`, `SpeakerController`, `StorageController` |
 | `CameraWebServerDemo` | `CameraWebServer` | `CameraController` |
 | `MoistureMonitorDemo` | `MoistureMonitor` | `MoistureSensorController`, `DisplayController`, `StorageController` |
 | `TimedCycleControllerDemo` | `TimedCycleController` | `RelayController`, `DisplayController`, `StorageController` |
@@ -121,6 +126,7 @@ lib_extra_dirs = ../../device_drivers
 | `StatusPanel` | `StatusDashboard` | `DisplayController`, `LedRGBController` |
 | `MultiSensor` | none | `AdcController`, `DisplayController` |
 | `MicrophoneDemo` | none | `MicrophoneController` |
+| `SpeakerDemo` | none | `SpeakerController` |
 
 ```mermaid
 flowchart LR
@@ -134,6 +140,7 @@ flowchart LR
         SP["StatusPanel"]
         MS["MultiSensor"]
         MD["MicrophoneDemo"]
+        SPD["SpeakerDemo"]
     end
 
     subgraph SvcLayer["Services"]
@@ -146,6 +153,7 @@ flowchart LR
     subgraph DrvLayer["Device drivers"]
         CAM["CameraController"]
         MIC["MicrophoneController"]
+        SPK["SpeakerController"]
         STO["StorageController"]
         DIS["DisplayController"]
         ADC["AdcController"]
@@ -170,6 +178,7 @@ flowchart LR
     MS --> ADC
     MS --> DIS
     MD --> MIC
+    SPD --> SPK
 
     MM --> MSC
     MM --> DIS
@@ -203,10 +212,11 @@ repository.
 
 ## ApiBLE reference application
 
-ApiBLE combines four BLE services on one shared server. HC00 routes structured
+ApiBLE combines five BLE services on one shared server. HC00 routes structured
 GPIO commands to the GPIO backend; CA00 owns camera streaming; AA00 records
-WAV clips from the I2S microphone; CF00 owns configuration. Each module keeps
-its persistence namespace and FreeRTOS tasks.
+WAV clips from the I2S microphone; AB00 uploads and plays WAV clips on the
+I2S amplifier; CF00 owns configuration. Each module keeps its persistence
+namespace and FreeRTOS tasks.
 
 ```mermaid
 flowchart TB
@@ -216,6 +226,7 @@ flowchart TB
     subgraph Modules["App-local BLE modules"]
         CAM["CameraBleModule<br/>CA00"]
         MIC["MicrophoneBleModule<br/>AA00"]
+        SPK["SpeakerBleModule<br/>AB00"]
         HC["HardwareControlModule<br/>HC00"]
         CFG["ConfigBleModule<br/>CF00"]
     end
@@ -223,6 +234,7 @@ flowchart TB
     subgraph Drivers["Device drivers"]
         CAMDRV["CameraController"]
         MICDRV["MicrophoneController"]
+        SPKDRV["SpeakerController"]
         STORE["StorageController"]
     end
 
@@ -231,10 +243,12 @@ flowchart TB
     MAIN --> MGR
     MAIN --> CAM
     MAIN --> MIC
+    MAIN --> SPK
     MAIN --> HC
     MAIN --> CFG
     MGR -->|"shared BLEServer"| CAM
     MGR -->|"shared BLEServer"| MIC
+    MGR -->|"shared BLEServer"| SPK
     MGR -->|"shared BLEServer"| HC
     MGR -->|"shared BLEServer"| CFG
     MGR -->|"MTU callback"| CAM
@@ -244,6 +258,8 @@ flowchart TB
     CAM --> STORE
     MIC --> MICDRV
     MIC --> STORE
+    SPK --> SPKDRV
+    SPK --> STORE
     HC --> GPIOM["GpioModule<br/>pins + scheduler"]
     GPIOM --> STORE
     CFG --> STORE
@@ -257,6 +273,7 @@ Module responsibilities:
 |---|---|---|---|
 | `CameraBleModule` | `CA00` | Capture, sensor settings, chunked JPEG delivery | `cam` |
 | `MicrophoneBleModule` | `AA00` | WAV clip recording, audio settings, chunked WAV delivery | `mic` |
+| `SpeakerBleModule` | `AB00` | WAV clip upload, playback, async status events | `spk` |
 | `HardwareControlModule` / `GpioModule` | `HC00` | JSON GPIO control, timed sets, pin state | `gpio` |
 | `ConfigBleModule` | `CF00` | Typed key/value configuration + serial CLI | `cfg` |
 
@@ -272,6 +289,7 @@ sequenceDiagram
     participant Mgr as ApiBleManager
     participant Cam as CameraBleModule
     participant Mic as MicrophoneBleModule
+    participant Spk as SpeakerBleModule
     participant HC as HardwareControlModule
     participant Gpio as GpioModule
     participant Cfg as ConfigBleModule
@@ -292,6 +310,10 @@ sequenceDiagram
     Mic->>Mic: I2S init, load NVS "mic"
     Mic->>Mic: spawn mic_task
     Main->>Mic: attach(server)
+
+    Main->>Spk: begin()
+    Spk->>Spk: load NVS "spk", spawn spk_task
+    Main->>Spk: attach(server)
 
     Main->>Gpio: begin(&scheduler, eventQueue)
     Gpio->>Gpio: load NVS "gpio", spawn gpio_task
@@ -331,7 +353,12 @@ All services share one server and advertise as **ApiBLE**. UUID suffix
 | | `AA03` | Notify | Chunked WAV; first chunk starts with a 4-byte little-endian total size |
 | | `AA04` | Read | Recording info JSON: `{"size":N,"rate":R,"duration_ms":D,...}` |
 | | `AA05` | Read | Settings schema JSON |
-| `HC00` Hardware | `AC01` | Write | JSON command, e.g. `{"id":43,"op":"gpio.set_timed","pin":14,"value":0,"duration_ms":5000,"final_value":1}` |
+| `AB00` Speaker | `AB01` | Write | `play`, `stop`, `clear` |
+| | `AB02` | Read + Write | CSV settings, e.g. `volume=70` |
+| | `AB03` | Write | Chunked WAV upload; first write starts with a 4-byte little-endian total size |
+| | `AB04` | Read + Notify | Status/event JSON: `{"state":"playing","event":"play_started",...}` |
+| | `AB05` | Read | Settings schema JSON |
+| `HC00` Hardware | `AC01` | Write | JSON command, e.g. `{"id":43,"op":"gpio.set_timed","pin":40,"value":0,"duration_ms":5000,"final_value":1}` |
 | | `AC02` | Notify | JSON response and `gpio.final` events |
 | | `AC03` | Read | Capabilities JSON: protocol version and supported ops |
 | `CF00` Config | `CF01` | Write | `key=value,key=value,...` |
@@ -359,6 +386,14 @@ flowchart LR
             AA05["AA05 read<br/>settings schema"]
         end
 
+        subgraph AB["AB00 Speaker"]
+            AB01["AB01 write<br/>play · stop · clear"]
+            AB02["AB02 read/write<br/>settings CSV"]
+            AB03["AB03 write<br/>chunked WAV upload"]
+            AB04["AB04 read/notify<br/>status + events"]
+            AB05["AB05 read<br/>settings schema"]
+        end
+
         subgraph HC["HC00 HardwareControl"]
             AC01["AC01 write<br/>JSON command"]
             AC02["AC02 notify<br/>responses + events"]
@@ -382,6 +417,11 @@ flowchart LR
     AA03 --> HOST
     AA04 --> HOST
     AA05 --> HOST
+    HOST --> AB01
+    HOST --> AB02
+    HOST --> AB03
+    AB04 --> HOST
+    AB05 --> HOST
     HOST --> AC01
     AC02 --> HOST
     AC03 --> HOST
@@ -522,6 +562,31 @@ before transfer, using the same `chunk_size` / `chunk_delay_ms` knobs as the
 camera. The I2S bus uses BCLK=GPIO14, WS=GPIO41, DIN=GPIO42, with the INMP441
 `L/R` pin tied to GND for the left channel.
 
+## Speaker pipeline
+
+AB00 accepts a WAV file over AB03, stores it in PSRAM, parses the PCM header,
+and plays it through `SpeakerController` on I2S_NUM_1. AB01 starts/stops/clears
+playback; AB04 notifies state changes asynchronously so the host can await
+`upload_done`, `play_done`, `stopped`, or error events. Playback is independent
+of the BLE link and continues after a disconnect.
+
+```mermaid
+flowchart LR
+    U["AB03 write<br/>chunked WAV"] --> B["PSRAM buffer<br/>WAV + PCM"]
+    B --> P["AB01 play<br/>spk command queue"]
+    P --> T["spk_task<br/>Core 1"]
+    T --> S["SpeakerController<br/>I2S TX"]
+    T --> NVS["NVS namespace 'spk'"]
+    T --> E["AB04 notify<br/>status/events"]
+    STOP["AB01 stop"] -.->|"atomic flag"| T
+```
+
+Uploads are capped at 2 MB and require PCM 16-bit mono/stereo WAV at
+8–48 kHz. Stereo is downmixed to mono, then duplicated to both I2S slots.
+Hardware defaults are BCLK=GPIO47, LRC=GPIO48, DIN=GPIO1, SD tied to 3.3 V,
+and GAIN tied to GND (12 dB). Volume is digital, persisted in NVS, and
+defaults to 70.
+
 ## GPIO pipeline
 
 HC00 parses JSON commands and routes them to `GpioModule` through a request
@@ -541,10 +606,11 @@ flowchart LR
     SCH -->|"final transition"| Q
 ```
 
-Supported GPIO pin numbers on the ESP32-S3-CAM build are `1` and `40`; `40` is
-shared with TF-card DAT0. GPIO `14`, `41`, and `42` are reserved for the
-INMP441 I2S bus in ApiBLE, so GPIO commands for those pins return
-`pin_reserved`. The ApiBLE app does not enable NeoPixel support.
+The remaining GPIO pin on the ESP32-S3-CAM build is `40`, which is shared with
+TF-card DAT0. GPIO `14`, `41`, and `42` are reserved for the INMP441 I2S bus,
+and GPIO `1`, `47`, `48` are reserved for the MAX98357A I2S bus in ApiBLE.
+GPIO commands for reserved pins return `pin_reserved`. The ApiBLE app does not
+enable NeoPixel support.
 
 ## Configuration pipeline
 
@@ -582,6 +648,7 @@ be reused as soon as the callback returns.
 | `commandQueue` | 4 | FIFO; producer drops when full | CA01 BLE callback | `cam_ble` (core 1) | Serialize normal and flash snapshot requests |
 | `frameQueue` | 1 | Overwrite under `frameMutex`; newest frame wins | `cam_task` (core 0) | `cam_ble` (core 1) | Keep the latest capture without a backlog |
 | `mic command queue` | 4 | FIFO; one recording at a time | AA01 BLE callback | `mic_task` (core 1) | Serialize clip recording requests |
+| `spk command queue` | 4 | FIFO; play/clear requests | AB01 BLE callback | `spk_task` (core 1) | Serialize playback and clear operations |
 | `gpio request queue` | 8 | FIFO; producer waits when full | HC00 task and timer final transition | `gpio_task` (core 1) | Serialize GPIO commands and NVS writes |
 | `gpio result/event queues` | 4 / 8 | FIFO | `gpio_task` | HC00 task | Correlate responses and deliver `gpio.final` events |
 | `cfg cmd queue` | 8 | FIFO; producer waits when full | CF01 BLE callback and USB-CDC CLI | `cfg_task` (core 1) | Serialize configuration and NVS writes |
@@ -609,6 +676,11 @@ The microphone uses a depth-4 FIFO but accepts only one recording at a time:
 request. `stop` bypasses the queue and sets an atomic flag checked by the
 recording loop, so it works while the task is busy.
 
+The speaker uses a depth-4 FIFO for play/clear. WAV uploads are copied directly
+into PSRAM from the AB03 callback under a mutex; playback runs in `spk_task`.
+`stop` sets an atomic flag checked between 20 ms audio blocks. Playback keeps
+running if BLE disconnects; only an incomplete upload is discarded.
+
 GPIO and configuration use depth-8 FIFO queues. Their BLE callbacks enqueue
 `Command` values with `xQueueSend(..., portMAX_DELAY)`, so commands are processed
 in arrival order and producers apply backpressure instead of silently dropping
@@ -625,16 +697,18 @@ worker.
 ### Bypass paths
 
 All HC00 GPIO operations are serialized through the GPIO request queue. CA02
-settings, AA02 settings, and `flash_on`/`flash_off` run directly in the BLE
+settings, AA02/AB02 settings, and `flash_on`/`flash_off` run directly in the BLE
 callback because they are short state updates. `snapshot` and `flash_snapshot`
 are enqueued to `cam_ble`; `flash_snapshot` owns the flash-on, warmup,
 frame-copy, and flash-off sequence. `record` is enqueued to `mic_task`, while
-`stop` sets an atomic flag handled by the recording loop.
+`stop` sets an atomic flag handled by the recording loop. `play`/`clear` are
+enqueued to `spk_task`; AB03 upload writes are copied directly into PSRAM under
+a mutex, and `stop` uses an atomic flag handled by the playback loop.
 On the serial path, `show` is handled synchronously while `clear` is enqueued.
 
 Worker receive timeouts (10 ms for `cam_ble`, 100 ms for `gpio_task` and
-`cfg_task`) let the tasks idle without busy-waiting. `mic_task` blocks on its
-queue until a recording request arrives. The resulting task/queue topology is
+`cfg_task`) let the tasks idle without busy-waiting. `mic_task` and `spk_task`
+block on their queues until work arrives. The resulting task/queue topology is
 shown in [Concurrency and resources](#concurrency-and-resources).
 
 ## Concurrency and resources
@@ -644,6 +718,7 @@ shown in [Concurrency and resources](#concurrency-and-resources).
 | `cam_task` | 0 | 1 | 4096 B | `CameraBleModule` | Continuous capture (~20 FPS) into a depth-1 queue |
 | `cam_ble` | 1 | 2 | 8192 B | `CameraBleModule` | Snapshot + flash-snapshot delivery, chunked BLE notifications |
 | `mic_task` | 1 | 2 | 8192 B | `MicrophoneBleModule` | Records WAV clips into PSRAM, updates info, sends chunked audio |
+| `spk_task` | 1 | 2 | 8192 B | `SpeakerBleModule` | Plays uploaded WAV clips, sends async status events |
 | `gpio_task` | 1 | 2 | 4096 B | `GpioModule` | Drains GPIO requests, persists state, posts results/events |
 | `hc_task` | 1 | 2 | 8192 B | `HardwareControlModule` | Parses HC00 JSON, routes GPIO ops, sends responses/events |
 | `cfg_task` | 1 | 2 | 4096 B | `ConfigBleModule` | Drains config queue, updates NVS/state/schema |
@@ -655,10 +730,13 @@ Synchronization:
 - `commandQueue` depth 4 serializes snapshot and flash-snapshot requests.
 - `mic command queue` depth 4 accepts one recording request at a time; `stop`
   uses an atomic flag instead of the queue.
+- `spk command queue` depth 4 serializes play/clear; AB03 uploads are copied
+  into PSRAM under a mutex, and `stop` uses an atomic flag.
 - GPIO and config queues have depth 8 and are drained by their own tasks.
-- Most BLE callbacks enqueue work. Snapshot, flash-snapshot, and record requests
-  are queued; manual flash commands, CA02 settings, AA02 settings, and `stop`
-  are applied directly in the callback because those calls are fast.
+- Most BLE callbacks enqueue work. Snapshot, flash-snapshot, record, and
+  play/clear requests are queued; manual flash commands, CA02/AA02/AB02
+  settings, and `stop` are applied directly in the callback because those calls
+  are fast.
 
 ```mermaid
 flowchart TB
@@ -669,6 +747,7 @@ flowchart TB
     subgraph Core1["Core 1"]
         BLET["cam_ble<br/>prio 2 · 8192 B"]
         MICT["mic_task<br/>prio 2 · 8192 B"]
+        SPKT["spk_task<br/>prio 2 · 8192 B"]
         GPIOT["gpio_task<br/>prio 2 · 4096 B"]
         CFGT["cfg_task<br/>prio 2 · 4096 B"]
         LOOP["loop()<br/>serial poll"]
@@ -677,6 +756,7 @@ flowchart TB
     FQ["frameQueue (1)"]
     SQ["commandQueue (4)"]
     MQ["mic command queue (4)"]
+    SPQ["spk command queue (4)"]
     MUT["frameMutex"]
     GQ["gpio cmd queue (8)"]
     CQ["cfg cmd queue (8)"]
@@ -690,6 +770,8 @@ flowchart TB
     SQ --> BLET
     BLE --> MQ
     MQ --> MICT
+    BLE --> SPQ
+    SPQ --> SPKT
     BLE --> GQ
     GQ --> GPIOT
     BLE --> CQ
@@ -698,18 +780,20 @@ flowchart TB
     CQ --> CFGT
     BLET -->|"CA03"| BLE
     MICT -->|"AA03"| BLE
+    SPKT -->|"AB04"| BLE
     GPIOT -->|"HC02 via HC task"| BLE
     CFGT -->|"CF02 / CF03"| BLE
 ```
 
 ## Persistence map
 
-The camera, microphone, GPIO, and config backends use `StorageController` over ESP32 NVS. HC00 itself has no persistence.
+The camera, microphone, speaker, GPIO, and config backends use `StorageController` over ESP32 NVS. HC00 itself has no persistence.
 
 | Namespace | Owner | Keys |
 |---|---|---|
 | `cam` | `CameraBleModule` | `quality`, `brightness`, `contrast`, `saturation`, `effect`, `vflip`, `hflip`, `aec`, `shutter`, `gain`, `flash_gain`, `flash_shutter`, `chunk_size`, `chunk_delay_ms`, `ble_mtu` |
 | `mic` | `MicrophoneBleModule` | `sample_rate`, `duration_ms`, `gain`, `chunk_size`, `chunk_delay_ms` |
+| `spk` | `SpeakerBleModule` | `volume` |
 | `gpio` | `GpioModule` | `pins` (serialized `num:mode:value;...`) |
 | `cfg` | `ConfigBleModule` | `__registry` (type registry) plus up to 16 user keys |
 
@@ -729,6 +813,9 @@ Known constraints of the reference app:
   copying, so flash captures have a small fixed warmup delay.
 - Microphone clips are fully buffered in PSRAM and capped at 30 s; only one
   recording runs at a time, and delivery starts after capture completes.
+- Speaker WAV uploads are capped at 2 MB and require PCM 16-bit mono/stereo
+  at 8–48 kHz. Only one upload/playback runs at a time. Playback continues
+  after BLE disconnect; live status notifications require an active connection.
 - The config registry is limited to 16 keys, with 15-character names and
   31-character values.
 - GPIO command values are limited to short strings; pin support is documented
@@ -765,13 +852,16 @@ Adding a flashable app:
 | `apps/ApiBLE/src/ApiBleManager.h/.cpp` | BLE stack init, shared server, MTU, advertising |
 | `apps/ApiBLE/src/CameraBleModule.h/.cpp` | CA00 service, camera settings, tasks, chunked JPEG |
 | `apps/ApiBLE/src/MicrophoneBleModule.h/.cpp` | AA00 service, audio settings, WAV recording, chunked audio |
+| `apps/ApiBLE/src/SpeakerBleModule.h/.cpp` | AB00 service, WAV upload, asynchronous playback status |
 | `apps/ApiBLE/src/HardwareControlModule.h/.cpp` | HC00 JSON command/response/capabilities service |
 | `apps/ApiBLE/src/GpioModule.h/.cpp` | GPIO backend, pin state, timed sets, GPIO NVS |
 | `apps/ApiBLE/src/HardwareScheduler.h/.cpp` | One-shot esp_timer scheduler |
 | `apps/ApiBLE/src/ConfigBleModule.h/.cpp` | CF00 service, typed registry, NVS, serial CLI |
 | `apps/MicrophoneDemo/src/main.cpp` | INMP441 level monitor over USB serial |
+| `apps/SpeakerDemo/src/main.cpp` | MAX98357A tone/sweep test over I2S |
 | `device_drivers/CameraController/` | OV2640/OV3660 capture, sensor settings, frame buffers |
 | `device_drivers/MicrophoneController/` | INMP441 I2S RX, 24-bit-to-16-bit PCM conversion |
+| `device_drivers/SpeakerController/` | MAX98357A I2S TX, stereo duplication, volume, tones |
 | `device_drivers/StorageController/` | NVS key/value CRUD wrapper |
 | `services/` | Reusable libraries composed by demo/integration apps |
 | `test/host/` | Host-side BLE protocol tests and throughput tooling |

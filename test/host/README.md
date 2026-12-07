@@ -1,6 +1,8 @@
 # test/host
 
-Host-side test scripts that communicate with ESP32-S3 firmware over BLE.
+Host-side integration tests that communicate with ESP32-S3 firmware over BLE.
+These are hardware tests, not unit tests. Python-library unit tests live in
+[`python-libs/tests`](../../python-libs/tests).
 
 ## Prerequisites
 
@@ -8,6 +10,8 @@ Host-side test scripts that communicate with ESP32-S3 firmware over BLE.
 - **ESP32-S3 hardware** with USB-C cable for flashing
 - **Bluetooth enabled** on your laptop (System Settings > Bluetooth > On)
 - **PlatformIO** installed once as a uv tool: `uv tool install platformio==6.1.19`
+- Optional: **ffmpeg** for generating known-level WAV test files
+- Audio wiring from [docs/hardware.md](../../docs/hardware.md) for mic/speaker tests
 
 ## Quick Start
 
@@ -36,6 +40,21 @@ uv sync
 uv run python test_api_ble.py --snapshot
 ```
 
+Audio loopback check:
+
+```bash
+uv run python test_api_ble.py --set-mic gain=800,sample_rate=16000
+uv run python test_api_ble.py --record-ms 3000 --record mic.wav
+uv run python test_api_ble.py --speaker-volume 100 --play-wav mic.wav
+```
+
+Python-library unit tests:
+
+```bash
+cd ../../python-libs
+uv run python -m unittest discover -s tests -v
+```
+
 If this environment was created before `python-libs` was made editable, refresh it once:
 
 ```bash
@@ -48,7 +67,7 @@ uv sync --reinstall-package embedded-system-services
 
 ## ApiBLE Test Script (`test_api_ble.py`)
 
-Unified test client for the **ApiBLE** firmware app. Communicates with a **nulllaborg ESP32-S3 CAM** board running the unified BLE firmware that combines HardwareControl (HC00), Camera (CA00), Microphone (AA00), and Config (CF00) services.
+Unified test client for the **ApiBLE** firmware app. Communicates with a **nulllaborg ESP32-S3 CAM** board running the unified BLE firmware that combines HardwareControl (HC00), Camera (CA00), Microphone (AA00), Speaker (AB00), and Config (CF00) services.
 
 The ESP32 advertises as **"ApiBLE"**.
 
@@ -89,12 +108,26 @@ uv run python test_api_ble.py --set-mic gain=200       # change microphone setti
 uv run python test_api_ble.py --mic-params             # valid microphone schema
 uv run python test_api_ble.py --mic-info               # last recording metadata
 
+# Speaker (AB00)
+uv run python test_api_ble.py --play-wav test.wav      # upload + play, wait
+uv run python test_api_ble.py --play-wav test.wav --no-wait
+uv run python test_api_ble.py --upload-wav test.wav    # upload only
+uv run python test_api_ble.py --play-speaker           # play uploaded clip
+uv run python test_api_ble.py --stop-speaker
+uv run python test_api_ble.py --wait-speaker           # reconnect and wait
+uv run python test_api_ble.py --clear-speaker
+uv run python test_api_ble.py --speaker-volume 80      # set volume
+uv run python test_api_ble.py --speaker-settings
+uv run python test_api_ble.py --set-speaker volume=80
+uv run python test_api_ble.py --speaker-status
+uv run python test_api_ble.py --speaker-params
+
 # GPIO (HC00)
-uv run python test_api_ble.py --pin 1:out             # configure pin 1 as output
-uv run python test_api_ble.py --set-pin 1:1           # pin 1 HIGH
-uv run python test_api_ble.py --get-pin 14            # read pin 14
+uv run python test_api_ble.py --pin 40:out            # configure pin 40 as output
+uv run python test_api_ble.py --set-pin 40:1          # pin 40 HIGH
+uv run python test_api_ble.py --get-pin 40            # read pin 40
 uv run python test_api_ble.py --gpio-state            # read full GPIO state
-uv run python test_api_ble.py --gpio-timed 14:0:5000:1 --wait 6  # low 5s then high
+uv run python test_api_ble.py --gpio-timed 40:0:5000:1 --wait 6  # low 5s then high
 
 # Config
 uv run python test_api_ble.py --config tenant_id=abc,user_id=xyz
@@ -130,15 +163,50 @@ Recording settings are persisted in NVS namespace `"mic"`: `sample_rate` (defaul
 `chunk_size` (0 = auto from MTU), and `chunk_delay_ms` (default 8). The firmware
 applies a 100 Hz high-pass filter to remove DC drift and low-frequency rumble.
 
+#### Speaker Service (AB00)
+
+| Char | UUID | Properties | Purpose |
+|---|---|---|---|
+| AB01 | `0000AB01-...` | Write | `play`, `stop`, `clear` |
+| AB02 | `0000AB02-...` | Write+Read | Settings string (`volume=70`) |
+| AB03 | `0000AB03-...` | Write | Chunked WAV upload; first write has a 4-byte LE total size |
+| AB04 | `0000AB04-...` | Read+Notify | Status/event JSON, e.g. `{"state":"playing","event":"play_started",...}` |
+| AB05 | `0000AB05-...` | Read | Valid settings schema JSON |
+
+Upload flow:
+
+1. Host writes the WAV size and first chunk to AB03.
+2. Host writes the remaining chunks.
+3. Firmware reports `upload_done` or `upload_error` on AB04.
+4. Host writes `play` to AB01.
+5. Firmware reports `play_started`, then `play_done`, `stopped`, or `error`.
+
+WAV requirements: PCM, 16-bit, mono or stereo, 8–48 kHz, maximum 2 MB.
+Playback continues after BLE disconnect. Status notifications require an active
+connection; reconnect and read AB04 or run `--wait-speaker` to check the state.
+
+Generate test audio with `ffmpeg`:
+
+```bash
+# 3 s, 1 kHz tone at about -1 dBFS
+ffmpeg -y -f lavfi -i "aevalsrc=0.9*sin(2*PI*1000*t):s=16000:d=3" \
+  -ac 1 -c:a pcm_s16le sample_1khz.wav
+
+# Voice sample (macOS)
+say -o /tmp/sample_voice.aiff "Testing the MAX98357A speaker"
+ffmpeg -y -i /tmp/sample_voice.aiff -ar 16000 -ac 1 \
+  -c:a pcm_s16le sample_voice.wav
+```
+
 #### HardwareControl Service (HC00)
 
 | Char | UUID | Properties | Purpose |
 |---|---|---|---|
-| AC01 | `0000AC01-...` | Write | JSON command, e.g. `{"id":43,"op":"gpio.set_timed","pin":14,"value":0,"duration_ms":5000,"final_value":1}` |
+| AC01 | `0000AC01-...` | Write | JSON command, e.g. `{"id":43,"op":"gpio.set_timed","pin":40,"value":0,"duration_ms":5000,"final_value":1}` |
 | AC02 | `0000AC02-...` | Notify | JSON response and `gpio.final` events |
 | AC03 | `0000AC03-...` | Read | JSON capabilities and protocol version |
 
-Supported GPIO pins on ESP32-S3-CAM: **1** and **40** (40 is shared with TF-card DAT0). GPIO **14, 41, 42** are reserved for the INMP441 I2S bus in ApiBLE and reject GPIO commands with `pin_reserved`.
+GPIO **40** is the remaining HC00 pin (shared with TF-card DAT0). GPIO **14, 41, 42** are reserved for the INMP441 I2S bus, and GPIO **1, 47, 48** are reserved for the MAX98357A I2S bus in ApiBLE. GPIO commands for reserved pins reject with `pin_reserved`.
 
 HC00 requires a negotiated MTU large enough for the JSON command. The test client prints `HardwareControl unavailable` if the firmware does not expose HC00.
 
@@ -219,6 +287,20 @@ Notes:
 
 Valid `size` values: `96x96`, `QQVGA`, `QCIF`, `HQVGA`, `240x240`, `QVGA` (default), `CIF`, `HVGA`, `VGA`, `SVGA`, `XGA`, `HD`, `SXGA`, `UXGA`, `FHD`, `QXGA`. Smaller sizes (e.g. `QVGA`/`VGA`) transfer fastest — best for high-speed bursts.
 
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `Microphone unavailable` | Reflash current ApiBLE; check AA00 service |
+| Mic recording all zeros | L/R=GND, SD=GPIO42, clocks on 14/41, no HC00 conflict |
+| Mic recording is quiet | `--set-mic gain=800`, speak closer, verify 3.3 V |
+| Speaker unavailable | Reflash current ApiBLE; check AB00 service |
+| Speaker is silent | SD high, GAIN GND, speaker across +/−, VIN present |
+| Speaker is very quiet | Use 5 V VIN and a 4 Ω ≥3 W speaker; volume 100; bulk capacitance |
+| `pin_reserved` | GPIO 1/14/41/42/47/48 are audio pins; use GPIO 40 |
+| Playback stops on disconnect | Playback is firmware-side; check you are running current ApiBLE |
+| Notifications stall | Stay connected while awaiting; reconnect and read AB04 |
+
 ### Architecture
 
 ```
@@ -227,6 +309,7 @@ Host Python (test_api_ble.py)
          └─ ApiBLE firmware (ESP32-S3)
               ├─ CameraBleModule      → CameraController → OV2640 sensor
               ├─ MicrophoneBleModule  → MicrophoneController → INMP441
+              ├─ SpeakerBleModule     → SpeakerController → MAX98357A
               ├─ HardwareControlModule → GpioModule → HardwareScheduler → GPIO pins
               └─ ConfigBleModule      → StorageController → NVS
 ```

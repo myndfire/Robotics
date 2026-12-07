@@ -57,7 +57,7 @@ Raw values, percentages, and calibrated millivolt readings for all 3 channels.
 This test imports drivers directly from `firmware/device_drivers/`:
 
 ```ini
-lib_extra_dirs = ../lib
+lib_extra_dirs = ../../device_drivers
 ```
 
 3 independent `AdcController` instances share one `DisplayController`. The FreeRTOS sensor task reads all three channels in sequence and updates the display with thread-safe `setLine()` calls.

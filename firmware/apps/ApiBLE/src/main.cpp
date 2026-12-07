@@ -5,12 +5,14 @@
  *   - HardwareControl HC00: JSON GPIO control (set/get/mode/timed/state)
  *   - Camera         CA00: snapshot, flash, settings, chunked JPEG
  *   - Microphone     AA00: record WAV clips, settings, chunked audio
+ *   - Speaker        AB00: upload WAV clips, playback, async status
  *   - Config         CF00: extensible typed NVS config + Serial CLI
  *
  * Target: nulllaborg ESP32-S3-CAM
  *   - 8 MB Flash, 8 MB OPI PSRAM
  *   - OV2640/OV3660 camera
  *   - INMP441 I2S microphone (BCLK=GPIO14, WS=GPIO41, DIN=GPIO42)
+ *   - MAX98357A I2S amplifier (BCLK=GPIO47, LRC=GPIO48, DIN=GPIO1)
  *   - Flash LED on GPIO 3
  *   - USB-C CDC serial
  *   - No onboard NeoPixel
@@ -29,11 +31,13 @@
 #include "HardwareControlModule.h"
 #include "HardwareScheduler.h"
 #include "MicrophoneBleModule.h"
+#include "SpeakerBleModule.h"
 
 ApiBleManager         mgr;
 HardwareScheduler     scheduler;
 CameraBleModule       cam;
 MicrophoneBleModule   mic;
+SpeakerBleModule      spk;
 GpioModule            gpio;
 ConfigBleModule       cfg;
 HardwareControlModule hc;
@@ -52,6 +56,7 @@ void setup() {
     mgr.setDisconnectCallback([] {
         cam.onDisconnect();
         mic.onDisconnect();
+        spk.onDisconnect();
         hc.onDisconnect();
     });
 
@@ -60,6 +65,9 @@ void setup() {
 
     mic.begin();
     mic.attach(mgr.server());
+
+    spk.begin();
+    spk.attach(mgr.server());
 
     if (!scheduler.begin()) {
         Serial.println("WARNING: HardwareScheduler failed to initialize");
@@ -73,6 +81,9 @@ void setup() {
     gpio.reservePin(MicrophoneController::DEFAULT_BCLK_PIN);
     gpio.reservePin(MicrophoneController::DEFAULT_WS_PIN);
     gpio.reservePin(MicrophoneController::DEFAULT_DATA_PIN);
+    gpio.reservePin(SpeakerController::DEFAULT_BCLK_PIN);
+    gpio.reservePin(SpeakerController::DEFAULT_LRC_PIN);
+    gpio.reservePin(SpeakerController::DEFAULT_DATA_PIN);
 
     if (!gpio.begin(&scheduler, gpioEvents)) {
         Serial.println("WARNING: GpioModule initialization failed");
@@ -94,6 +105,7 @@ void setup() {
     Serial.println("  Hardware HC00 — JSON GPIO control + timed sets");
     Serial.println("  Camera   CA00 — snapshot, flash_snapshot, settings, chunked JPEG");
     Serial.println("  Mic      AA00 — record WAV clips, settings, chunked audio");
+    Serial.println("  Speaker  AB00 — upload WAV clips, playback, async status");
     Serial.println("  Config   CF00 — extensible typed NVS + Serial CLI");
     Serial.println();
     Serial.println("  Serial commands: name <str>, intv <n>, enab 0|1, gain <n.n>,");

@@ -58,7 +58,7 @@ def make_client(mtu=185, ops=None, respond=True):
 class HardwareControlTests(unittest.IsolatedAsyncioTestCase):
     async def test_execute_correlates_id(self):
         client, fake = make_client()
-        result = await client.execute("gpio.set", pin=14, value=1)
+        result = await client.execute("gpio.set", pin=40, value=1)
 
         self.assertTrue(result.ok)
         self.assertEqual(result.raw["id"], 1)
@@ -66,7 +66,7 @@ class HardwareControlTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_set_timed_payload(self):
         client, fake = make_client()
-        result = await client.gpio.set_timed(14, 0, 5, 1)
+        result = await client.gpio.set_timed(40, 0, 5, 1)
 
         self.assertTrue(result.ok)
         self.assertEqual(
@@ -74,7 +74,7 @@ class HardwareControlTests(unittest.IsolatedAsyncioTestCase):
             {
                 "id": 1,
                 "op": "gpio.set_timed",
-                "pin": 14,
+                "pin": 40,
                 "value": 0,
                 "duration_ms": 5000,
                 "final_value": 1,
@@ -83,14 +83,14 @@ class HardwareControlTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_timeout(self):
         client, _ = make_client(respond=False)
-        result = await client.gpio.set(14, 1)
+        result = await client.gpio.set(40, 1)
 
         self.assertFalse(result.ok)
         self.assertIn("Timed out", result.error)
 
     async def test_capability_rejection(self):
         client, fake = make_client(ops=["gpio.get"])
-        result = await client.gpio.set(14, 1)
+        result = await client.gpio.set(40, 1)
 
         self.assertFalse(result.ok)
         self.assertIn("does not support", result.error)
@@ -98,7 +98,7 @@ class HardwareControlTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_mtu_rejection(self):
         client, fake = make_client(mtu=20)
-        result = await client.gpio.set_timed(14, 0, 5, 1)
+        result = await client.gpio.set_timed(40, 0, 5, 1)
 
         self.assertFalse(result.ok)
         self.assertIn("MTU too small", result.error)
@@ -109,7 +109,7 @@ class HardwareControlTests(unittest.IsolatedAsyncioTestCase):
         client._on_hc_notify(
             None,
             json.dumps(
-                {"event": "gpio.final", "id": 7, "pin": 14, "value": 1}
+                {"event": "gpio.final", "id": 7, "pin": 40, "value": 1}
             ).encode(),
         )
 
