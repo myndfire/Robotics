@@ -4,33 +4,29 @@ Unified BLE firmware for the **nulllaborg ESP32-S3-CAM**. One BLE server exposes
 camera, microphone, speaker, GPIO, and configuration services. It advertises as
 **"ApiBLE"**.
 
-## Services
+## Services and protocol
 
-| Service | UUID prefix | Purpose |
-|---|---|---|
-| Camera CA00 | `0000CA00-...` | Snapshots, flash, sensor settings, chunked JPEG |
-| Microphone AA00 | `0000AA00-...` | Record WAV clips, settings, chunked audio |
-| Speaker AB00 | `0000AB00-...` | Upload/play WAV clips, async status events |
-| HardwareControl HC00 | `0000AC00-...` | JSON GPIO commands and timed sets |
-| Config CF00 | `0000CF00-...` | Typed key/value NVS configuration |
+Five BLE services live on one server: Camera (`ca00`), Microphone (`aa00`),
+Speaker (`ab00`), HardwareControl (`ac00`) and Config (`cf00`). The full wire
+definition is in [PROTOCOL.md](PROTOCOL.md). This page covers build, wiring and
+testing.
 
 ## Hardware
 
-See [docs/hardware.md](../../../docs/hardware.md) for the full pin map.
+Wiring, pin map and power details live in
+[HARDWARE.md](../../device_drivers/HARDWARE.md). In short:
 
-| Peripheral | Wiring |
+| Peripheral | Pins |
 |---|---|
-| Camera | On-board DVP connector |
-| INMP441 | VDD=3.3 V, GND=GND, L/R=GND, BCLK=GPIO14, WS=GPIO41, DIN=GPIO42 |
-| MAX98357A | VIN=3.3 V or 5 V, GND=GND, BCLK=GPIO47, LRC=GPIO48, DIN=GPIO1, SD=3.3 V, GAIN=GND |
-| Speaker | Across MAX98357A +/− (4–8 Ω, BTL output) |
+| INMP441 microphone (`I2S_NUM_0`) | BCLK=14, WS=41, DIN=42, L/R to GND, 3.3 V only |
+| MAX98357A amplifier (`I2S_NUM_1`) | BCLK=47, LRC=48, DIN=1, SD high, GAIN to GND |
+| Speaker | Across the amplifier `+/−` outputs (4–8 Ω, BTL) |
 
-- Mic: `I2S_NUM_0`; speaker: `I2S_NUM_1`.
-- GPIO **1, 14, 41, 42, 47, 48** are reserved for audio. HC00 can only use
-  **GPIO 40**, and only when the TF card is unused.
-- For speaker loudness, use **5 V VIN and a 4 Ω / ≥3 W speaker**. A 3.3 V /
-  8 Ω combination is much quieter.
-- Add 100 µF + 10 µF + 0.1 µF near the amplifier VIN/GND.
+- GPIO **1, 14, 41, 42, 47, 48** are reserved for audio. These are the driver
+  default pins, reserved at boot from `MicrophoneController` and
+  `SpeakerController`. HC00 can only use **GPIO 40**, and only with the TF card
+  unused.
+- For loud playback use **5 V VIN and a 4 Ω / ≥3 W speaker**.
 
 ## Prerequisites
 
@@ -93,15 +89,17 @@ uv run python test_api_ble.py --set-cam quality=10
 ### Microphone
 
 ```bash
-uv run python test_api_ble.py --set-mic gain=800,sample_rate=16000
+uv run python test_api_ble.py --set-mic gain_auto=1,sample_rate=16000
 uv run python test_api_ble.py --record-ms 3000 --record mic.wav
 uv run python test_api_ble.py --mic-settings
 uv run python test_api_ble.py --mic-info
 ```
 
-`record_audio` applies a 100 Hz high-pass filter and digital gain. If the
-recording is quiet, raise `gain` (up to 800). Sample-rate changes reinitialize
-I2S immediately.
+`record_audio` applies a 100 Hz high-pass filter and digital gain. With
+`gain_auto=1` (the default) the clip is captured at unity and scaled once so
+its peak sits near −3 dBFS (`MicrophoneBleModule::TARGET_PEAK`), capped at
+about +30 dB (`MAX_AUTO_GAIN`). Set `gain_auto=0` to use `gain` (0–800) alone.
+Sample-rate changes reinitialize I2S immediately.
 
 ### Speaker
 
@@ -143,7 +141,7 @@ async def main():
     await api.capture("photo.jpg")
 
     # Microphone
-    await api.set_microphone_settings(gain=800, sample_rate=16000)
+    await api.set_microphone_settings(gain_auto=1, sample_rate=16000)
     info = await api.record_audio("mic.wav", duration_ms=3000)
     print(info)
 
@@ -172,28 +170,31 @@ if status.get("state") == "playing":
     await api.wait_for_speaker()
 ```
 
-## Protocol summary
+## Protocol
 
-Full host protocol details are in
-[test/host/README.md](../../../test/host/README.md) and
-[python-libs/README.md](../../../python-libs/README.md).
+The wire protocol — every UUID, characteristic, payload shape, default, range and
+error code — is defined once, in [PROTOCOL.md](PROTOCOL.md). Read it there rather
+than here, so the two cannot drift apart.
 
-| Service | Characteristics |
-|---|---|
-| CA00 | CA01 control, CA02 settings, CA03 JPEG notify, CA04 info, CA05 params |
-| AA00 | AA01 control, AA02 settings, AA03 WAV notify, AA04 info, AA05 params |
-| AB00 | AB01 control, AB02 volume, AB03 WAV upload, AB04 status read/notify, AB05 params |
-| HC00 | AC01 JSON command, AC02 response/events, AC03 capabilities |
-| CF00 | CF01 key/value write, CF02 state, CF03 schema |
+The short version: five services on one server, all ending in
+`-0000-1000-8000-00805f9b34fb`.
 
-WAV uploads use a 4-byte little-endian total size header on the first AB03
-write. JPEG and microphone frames use the same 4-byte header pattern on their
-notify characteristics.
+| Service | UUID block | Characteristics |
+|---|---|---|
+| Camera | `ca00` | `ca01` control, `ca02` settings, `ca03` JPEG notify, `ca04` info, `ca05` params |
+| Microphone | `aa00` | `aa01` control, `aa02` settings, `aa03` WAV notify, `aa04` info, `aa05` params |
+| Speaker | `ab00` | `ab01` control, `ab02` volume, `ab03` WAV upload, `ab04` status, `ab05` params |
+| HardwareControl | `ac00` | `ac01` JSON command, `ac02` response/events, `ac03` capabilities |
+| Config | `cf00` | `cf01` key/value write, `cf02` state, `cf03` schema |
+
+Note that HardwareControl is *called* HC00 in prose, but its UUID block is
+`ac00`. Match on `ac00`.
 
 ## Limits
 
 - Microphone clips: default 3 s, maximum 30 s.
-- Speaker uploads: maximum 2 MB; PCM 16-bit mono/stereo, 8–48 kHz.
+- Speaker uploads: maximum 2,000,000 bytes (`MAX_WAV_BYTES`); PCM 16-bit mono or
+  stereo, 8–48 kHz.
 - Speaker playback continues after BLE disconnect.
 - One microphone recording and one speaker upload/playback at a time.
 - PSRAM is required for large audio buffers.
@@ -206,7 +207,8 @@ notify characteristics.
 | Device does not advertise | USB power, firmware flash, serial boot log |
 | Camera snapshot times out | Camera ribbon cable, PSRAM, MTU, reflash |
 | Mic records zeros | L/R=GND, SD=GPIO42, clocks on 14/41; check `--gpio-state` for conflicts |
-| Mic is quiet | Raise `gain` to 800, speak closer, verify 3.3 V and wiring |
+| Mic is quiet | Set `gain_auto=1`, speak closer, verify 3.3 V and wiring |
+| Mic recorded loud but distorted | `gain_auto=0` and lower `gain`; auto-gain cannot undo clipping |
 | Speaker is silent | SD high, GAIN GND, speaker across +/−, VIN present |
 | Speaker is very quiet | Use 5 V and a 4 Ω ≥3 W speaker; volume 100; add bulk capacitance |
 | `pin_reserved` | GPIO 1/14/41/42/47/48 are audio pins; use GPIO 40 |
@@ -214,7 +216,8 @@ notify characteristics.
 
 ## Related docs
 
-- [Hardware guide](../../../docs/hardware.md)
+- [BLE protocol](PROTOCOL.md) — the full wire specification
+- [Hardware guide](../../device_drivers/HARDWARE.md) — pin map, wiring, power
 - [MicrophoneController](../../device_drivers/MicrophoneController/README.md)
 - [SpeakerController](../../device_drivers/SpeakerController/README.md)
 - [Host tests](../../../test/host/README.md)

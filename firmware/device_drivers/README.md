@@ -1,22 +1,26 @@
 # firmware/device_drivers
 
-Low-level PlatformIO driver libraries for the ESP32-S3. Each folder is a self-contained library with its own `library.json` manifest, header, and source files. These are the hardware abstraction layer — everything else in `firmware/` builds on top of these.
+Low-level driver libraries for the ESP32-S3. Each folder is a self-contained
+PlatformIO library with its own `library.json`, header and source files.
 
-## Library Index
+These are the hardware abstraction layer. Everything else in `firmware/` is built
+on top of them. A driver owns one piece of hardware and nothing else.
 
-| Library | Description | External Dependencies | Internal Dependencies |
+## Library index
+
+| Library | Description | External dependencies | Internal dependencies |
 |---|---|---|---|
-| [AdcController](AdcController/) | ESP32-S3 ADC wrapper — configurable resolution, attenuation, e-fuse calibrated mV, multi-sample averaging | — (Arduino only) | — |
-| [CameraController](CameraController/) | OV2640/OV3660 camera sensor driver — 7 board presets, all sensor settings, frame capture with release/acquire, flash LED control | Arduino-ESP32 `esp_camera` (bundled) | None |
-| [DisplayController](DisplayController/) | SSD1306 OLED wrapper — thread-safe, queue-based, multi-producer 4/8-line display with per-line scrolling and fonts | U8g2 (`olikraus/U8g2`), FreeRTOS | — |
-| [LedRGBController](LedRGBController/) | WS2812/SK6812 NeoPixel driver — named colors, HSV, application-level semantics | Adafruit NeoPixel (`adafruit/Adafruit NeoPixel`) | — |
-| [MicrophoneController](MicrophoneController/) | INMP441 I2S microphone — master RX, 16-bit PCM from 24-bit samples, configurable pins and sample rate | ESP-IDF `driver/i2s.h` (bundled) | — |
-| [SpeakerController](SpeakerController/) | MAX98357A I2S amplifier — master TX, 16-bit stereo PCM, mono duplication, digital volume, tone playback | ESP-IDF `driver/i2s.h` (bundled) | — |
-| [MoistureSensorController](MoistureSensorController/) | LM393 soil moisture sensor — two-point NVS-persisted calibration, hysteresis thresholds, mutex-protected setters | FreeRTOS | StorageController |
-| [RelayController](RelayController/) | GPIO-driven relay/solenoid — AUTO (sensor-driven) and MANUAL (override) modes | — (Arduino only) | — |
-| [StorageController](StorageController/) | NVS key-value CRUD store — type-safe get/put for int, float, ulong, bool, String; factory reset; free space monitoring | `Preferences.h` (Arduino), `nvs_flash.h` (ESP-IDF) | — |
+| [AdcController](AdcController/) | ADC wrapper: configurable resolution and attenuation, calibrated millivolts, multi-sample averaging | — (Arduino only) | — |
+| [CameraController](CameraController/) | OV2640/OV3660 sensor driver: board presets, sensor settings, frame capture and release, flash LED | Arduino-ESP32 `esp_camera` (bundled) | — |
+| [DisplayController](DisplayController/) | SSD1306 OLED wrapper: thread-safe, queue-based, multi-producer, per-line scrolling | U8g2 | — |
+| [LedRGBController](LedRGBController/) | WS2812/SK6812 NeoPixel driver: named colours, HSV | Adafruit NeoPixel | — |
+| [MicrophoneController](MicrophoneController/) | INMP441 I2S microphone: master RX, 16-bit PCM from 24-bit samples | ESP-IDF `driver/i2s.h` (bundled) | — |
+| [SpeakerController](SpeakerController/) | MAX98357A I2S amplifier: master TX, 16-bit stereo PCM, digital volume | ESP-IDF `driver/i2s.h` (bundled) | — |
+| [MoistureSensorController](MoistureSensorController/) | LM393 soil moisture sensor: two-point NVS calibration, hysteresis thresholds | FreeRTOS | StorageController |
+| [RelayController](RelayController/) | GPIO relay or solenoid: AUTO (sensor-driven) and MANUAL (override) modes | — (Arduino only) | — |
+| [StorageController](StorageController/) | NVS key/value store: type-safe get and put, factory reset, free-space reporting | `Preferences.h`, `nvs_flash.h` | — |
 
-## Inter-Library Dependency Graph
+## How the libraries depend on each other
 
 ```
 CameraController ──── used by ──── ApiBLE (app), CameraWebServer (service)
@@ -34,24 +38,7 @@ SpeakerController ─────── used by ──── ApiBLE (app), Speak
 AdcController, RelayController, StorageController — no internal dependencies
 ```
 
-## Firmware Services
-
-Drivers are composed into reusable firmware services in [../services/](../services/):
-
-| Service | Composes |
-|---|---|
-| MoistureMonitor | MoistureSensorController + DisplayController + StorageController |
-| TimedCycleController | RelayController + DisplayController + StorageController |
-| CameraWebServer | CameraController + WiFiManager + WebServer |
-| StatusDashboard | DisplayController + WiFi |
-
-## Setup
-
-No standalone setup is required. Drivers are PlatformIO libraries compiled into
-an app image. Add this directory to `lib_extra_dirs` from an app or service
-project.
-
-## Using a Driver in Code
+## Using a driver in code
 
 From `firmware/apps/<App>/platformio.ini`:
 
@@ -59,60 +46,62 @@ From `firmware/apps/<App>/platformio.ini`:
 lib_extra_dirs = ../../device_drivers
 ```
 
-Then include the driver header:
+Then include the header:
 
 ```cpp
 #include <MicrophoneController.h>
 #include <SpeakerController.h>
 ```
 
-See the per-driver READMEs for complete examples:
-
-- [MicrophoneController](MicrophoneController/README.md)
-- [SpeakerController](SpeakerController/README.md)
-- [CameraController](CameraController/README.md)
-
-## Running Demos and Tests
-
-There is no host-side unit-test framework for firmware drivers. Compile every
-affected app and run the hardware demos:
-
-```bash
-cd firmware/apps/ApiBLE && pio run
-cd ../MicrophoneDemo && pio run --target upload --target monitor
-cd ../SpeakerDemo && pio run --target upload --target monitor
-```
-
-## Including in Your Project
-
-### Within this repo
-
-From an app under `firmware/apps/<App>`:
-
-```ini
-lib_extra_dirs =
-    ../../services
-    ../../device_drivers
-```
-
-From a service under `firmware/services/<Service>`:
+From a service under `firmware/services/<Service>`, use the same idea one level
+shallower:
 
 ```ini
 lib_extra_dirs = ../../device_drivers
 ```
 
-### External project
+External dependencies such as U8g2 and Adafruit NeoPixel are resolved
+automatically by PlatformIO from each library's `library.json`.
 
-```bash
-git clone https://github.com/yourorg/Robotics.git /path/to/Robotics
-```
+From an external project, point `lib_extra_dirs` at this folder by absolute path:
 
 ```ini
 lib_extra_dirs = /path/to/Robotics/firmware/device_drivers
 ```
 
-External dependencies (U8g2, Adafruit NeoPixel, etc.) are resolved automatically
-by PlatformIO from each library's `library.json` manifest.
+No standalone setup is needed. Drivers are compiled into an app image; they are
+never flashed on their own.
 
-See [docs/hardware.md](../../docs/hardware.md) for the board pin map and audio
-wiring.
+## Testing
+
+There is no host-side unit-test framework for firmware. Compiling and running on
+real hardware is the test. Build commands are in
+[`AGENTS.md`](../../AGENTS.md#build); the hardware demos are the way to exercise
+a driver:
+
+```bash
+cd firmware/apps/MicrophoneDemo && pio run --target upload --target monitor
+cd ../SpeakerDemo && pio run --target upload --target monitor
+```
+
+## Pins and wiring
+
+The board pin map, wiring diagrams, power notes and reserved pins are in
+[`HARDWARE.md`](HARDWARE.md). That page is the authority for pin numbers; the
+defaults in each driver header are what the firmware actually reserves.
+
+## Per-driver documentation
+
+Each driver's README covers its API, usage example and troubleshooting:
+
+- [MicrophoneController](MicrophoneController/README.md)
+- [SpeakerController](SpeakerController/README.md)
+- [CameraController](CameraController/README.md)
+- [StorageController](StorageController/README.md)
+- [DisplayController](DisplayController/README.md)
+- [LedRGBController](LedRGBController/README.md)
+- [AdcController](AdcController/README.md)
+- [RelayController](RelayController/README.md)
+- [MoistureSensorController](MoistureSensorController/README.md)
+
+Drivers are composed into services in [`../services/`](../services/).

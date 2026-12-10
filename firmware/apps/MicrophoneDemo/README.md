@@ -15,7 +15,7 @@ and prints peak, RMS, and dBFS over USB serial at about 10 Hz.
 | SD / DOUT | GPIO 42 |
 
 Use 3.3 V only. GPIO 41/42 double as JTAG pins; do not use JTAG while the mic is
-connected. See [docs/hardware.md](../../../docs/hardware.md) for the full pin map.
+connected. See [HARDWARE.md](../../device_drivers/HARDWARE.md) for the full pin map.
 
 ## Build and run
 
@@ -63,8 +63,9 @@ Add the driver path to `platformio.ini`:
 lib_extra_dirs = ../../device_drivers
 ```
 
-The driver applies a 100 Hz high-pass filter. For louder speech, use
-`set_mic gain=800` in ApiBLE or increase the digital gain in your own app.
+The driver applies a 100 Hz high-pass filter. ApiBLE normalizes each clip to
+about −3 dBFS by default (`gain_auto=1`); set `gain_auto=0` there to use a fixed
+`gain` instead.
 
 ## Troubleshooting
 
@@ -76,4 +77,4 @@ The driver applies a 100 Hz high-pass filter. For louder speech, use
 | Init fails | I2S port conflict; reboot after changing sample-rate settings |
 
 See [MicrophoneController](../../device_drivers/MicrophoneController/README.md)
-and [docs/hardware.md](../../../docs/hardware.md).
+and [HARDWARE.md](../../device_drivers/HARDWARE.md).

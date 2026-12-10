@@ -53,13 +53,15 @@ inspect the metadata:
 
 ```bash
 cd test/host
-uv run python test_api_ble.py --set-mic gain=800,sample_rate=16000
+uv run python test_api_ble.py --set-mic gain_auto=1,sample_rate=16000
 uv run python test_api_ble.py --record-ms 3000 --record mic.wav
 uv run python test_api_ble.py --mic-info
 ```
 
-For quiet speech, raise `gain` to 800. Sample-rate changes reinstall the I2S
-driver immediately, so no reboot is required.
+The ApiBLE microphone service normalizes each clip to about −3 dBFS by default
+(`MicrophoneBleModule::TARGET_PEAK`), so quiet speech needs no manual tuning.
+Sample-rate changes reinstall the I2S driver immediately, so no reboot is
+required.
 
 ## Using it in code
 
@@ -116,7 +118,7 @@ void loop() {
 | Symptom | Check |
 |---|---|
 | All samples are zero | `L/R` must be GND for left; verify `SD` goes to GPIO42; check clocks on 14/41; ensure GPIO14 is not driven by HC00 |
-| Very quiet | Raise digital gain (ApiBLE: `--set-mic gain=800`); speak closer; verify 3.3 V at the mic |
+| Very quiet | Confirm `gain_auto=1` in ApiBLE; speak closer; verify 3.3 V at the mic |
 | Noise or rumble | Use short wires, common ground, VDD/GND decoupling, and the built-in high-pass |
 | Wrong pitch/speed after sample-rate change | Update to current firmware; sample-rate changes reinstall I2S |
 | `i2s_driver_install failed` | Another peripheral owns that I2S port; pass a different port |
@@ -124,4 +126,4 @@ void loop() {
 
 See [MicrophoneDemo](../../apps/MicrophoneDemo/README.md),
 [ApiBLE](../../apps/ApiBLE/README.md), and
-[docs/hardware.md](../../../docs/hardware.md).
+[HARDWARE.md](../HARDWARE.md).

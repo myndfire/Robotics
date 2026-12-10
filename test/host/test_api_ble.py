@@ -26,7 +26,7 @@ speaker playback, and extensible typed config via five BLE services
        uv run python test_api_ble.py --record test.wav     # record audio
        uv run python test_api_ble.py --record-ms 2000 --record test.wav
        uv run python test_api_ble.py --mic-settings        # read mic settings
-       uv run python test_api_ble.py --set-mic gain=200    # change mic setting
+       uv run python test_api_ble.py --set-mic gain_auto=1  # change mic setting
        uv run python test_api_ble.py --play-wav test.wav   # upload + play
        uv run python test_api_ble.py --play-wav test.wav --no-wait
      uv run python test_api_ble.py --pin 40:out          # configure GPIO
@@ -99,7 +99,8 @@ async def main():
 
     # Camera
     camera = parser.add_argument_group("Camera (CA00)")
-    camera.add_argument("--snapshot", type=str, default=None, metavar="FILE",
+    camera.add_argument("--snapshot", type=str, nargs="?", const="snapshot.jpg",
+                        default=None, metavar="FILE",
                         help="Take a single snapshot (default: snapshot.jpg)")
     camera.add_argument("--stream", type=int, default=0, metavar="N",
                         help="Capture N consecutive snapshots")
@@ -122,7 +123,8 @@ async def main():
 
     # Microphone
     mic = parser.add_argument_group("Microphone (AA00)")
-    mic.add_argument("--record", type=str, default=None, metavar="FILE",
+    mic.add_argument("--record", type=str, nargs="?", const="recording.wav",
+                     default=None, metavar="FILE",
                      help="Record a WAV clip (default filename: recording.wav)")
     mic.add_argument("--record-ms", type=int, default=None, metavar="MS",
                      help="Recording duration for --record (default: firmware setting)")
@@ -131,7 +133,7 @@ async def main():
     mic.add_argument("--mic-settings", action="store_true",
                      help="Read microphone settings")
     mic.add_argument("--set-mic", type=str, default=None, metavar="KEY=VAL,...",
-                     help="Update microphone settings (e.g., sample_rate=16000,gain=200)")
+                     help="Update microphone settings (e.g., sample_rate=16000,gain_auto=1)")
     mic.add_argument("--mic-params", action="store_true",
                      help="Read microphone settings schema")
     mic.add_argument("--mic-info", action="store_true",

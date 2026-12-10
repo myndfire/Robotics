@@ -499,4 +499,4 @@ with open("existing_photo.jpg", "rb") as f:
 
 ## License
 
-Apache 2.0 — See [LICENSE](../LICENSE)
+Apache 2.0 — See the [project README](../README.md#license)

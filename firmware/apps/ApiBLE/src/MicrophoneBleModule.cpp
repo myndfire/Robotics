@@ -141,6 +141,8 @@ void MicrophoneBleModule::_loadSettings() {
     _sampleRate = _store.get<int>("sample_rate", _sampleRate);
     _durationMs = _store.get<int>("duration_ms", _durationMs);
     _gain = _store.get<int>("gain", _gain);
+    _autoGain = _store.get<int>("gain_auto", _autoGain);
+    if (_autoGain > 1) _autoGain = 1;
     _chunkSizeOverride = _store.get<int>("chunk_size", _chunkSizeOverride);
     _chunkDelayMs = _store.get<int>("chunk_delay_ms", _chunkDelayMs);
     _store.end();
@@ -164,6 +166,7 @@ void MicrophoneBleModule::_saveSettings() {
     _store.put<int>("sample_rate", (int)_sampleRate);
     _store.put<int>("duration_ms", (int)_durationMs);
     _store.put<int>("gain", (int)_gain);
+    _store.put<int>("gain_auto", (int)_autoGain);
     _store.put<int>("chunk_size", (int)_chunkSizeOverride);
     _store.put<int>("chunk_delay_ms", (int)_chunkDelayMs);
     _store.end();
@@ -255,6 +258,7 @@ String MicrophoneBleModule::_buildSettingsString() const {
     s += "sample_rate=" + String((unsigned long)_sampleRate) + ",";
     s += "duration_ms=" + String((unsigned long)_durationMs) + ",";
     s += "gain=" + String((unsigned int)_gain) + ",";
+    s += "gain_auto=" + String((unsigned int)_autoGain) + ",";
     s += "chunk_size=" + String((unsigned int)_chunkSizeOverride) + ",";
     s += "chunk_delay_ms=" + String((unsigned int)_chunkDelayMs);
     return s;
@@ -281,6 +285,9 @@ void MicrophoneBleModule::_parseSettingsString(const String& input) {
         } else if (key == "gain") {
             const long gain = val.toInt();
             _gain = (uint16_t)(gain < 0 ? 0 : (gain > 800 ? 800 : gain));
+        } else if (key == "gain_auto") {
+            const long ga = val.toInt();
+            _autoGain = (uint16_t)(ga < 0 ? 0 : (ga > 1 ? 1 : ga));
         } else if (key == "chunk_size") {
             _chunkSizeOverride = (uint16_t)val.toInt();
             if (_chunkSizeOverride < 20 && _chunkSizeOverride != 0) _chunkSizeOverride = 20;
@@ -298,6 +305,7 @@ String MicrophoneBleModule::_buildParamsJson() const {
     return "{\"sample_rate\":{\"type\":\"int\",\"min\":8000,\"max\":48000,\"def\":16000},"
            "\"duration_ms\":{\"type\":\"int\",\"min\":100,\"max\":30000,\"def\":3000},"
            "\"gain\":{\"type\":\"int\",\"min\":0,\"max\":800,\"def\":400},"
+           "\"gain_auto\":{\"type\":\"int\",\"min\":0,\"max\":1,\"def\":1},"
            "\"chunk_size\":{\"type\":\"int\",\"min\":0,\"max\":510,\"def\":0,\"hint\":\"0=auto from MTU\"},"
            "\"chunk_delay_ms\":{\"type\":\"int\",\"min\":0,\"max\":1000,\"def\":8}}";
 }
@@ -334,6 +342,9 @@ void MicrophoneBleModule::_recordAndSend(uint32_t durationMs) {
     int32_t peak = 0;
     int64_t sumSquares = 0;
     int16_t block[RECORD_BLOCK_SAMPLES];
+    // Auto gain records at unity and normalizes once after capture, so a loud
+    // room cannot clip the samples before the factor is known.
+    const uint16_t captureGain = _autoGain ? 100 : _gain;
 
     Serial.printf("MIC BLE: recording %lu ms at %lu Hz\n",
                   (unsigned long)durationMs, (unsigned long)_sampleRate);
@@ -351,7 +362,7 @@ void MicrophoneBleModule::_recordAndSend(uint32_t durationMs) {
         }
 
         for (size_t i = 0; i < got; i++) {
-            int32_t value = (int32_t)block[i] * _gain / 100;
+            int32_t value = (int32_t)block[i] * captureGain / 100;
             if (value > 32767) value = 32767;
             if (value < -32768) value = -32768;
 
@@ -373,6 +384,39 @@ void MicrophoneBleModule::_recordAndSend(uint32_t durationMs) {
         free(buffer);
         return;
     }
+
+    // One factor for the whole clip keeps the level consistent and avoids the
+    // pumping an adaptive AGC would add. Quiet room noise is left alone.
+    const int32_t rawPeak = peak;
+    uint16_t appliedGain = DEFAULT_APPLIED_GAIN;
+    if (_autoGain && peak > 0 && peak >= (int32_t)MIN_AUTO_PEAK) {
+        int32_t factor = (int32_t)TARGET_PEAK * 100 / peak;
+        if (factor < (int32_t)MIN_AUTO_GAIN) factor = MIN_AUTO_GAIN;
+        if (factor > (int32_t)MAX_AUTO_GAIN) factor = MAX_AUTO_GAIN;
+
+        if (factor != 100) {
+            int32_t scaledPeak = 0;
+            int64_t scaledSumSquares = 0;
+            for (size_t i = 0; i < recorded; i++) {
+                int32_t value = (int32_t)pcm[i] * factor / 100;
+                if (value > 32767) value = 32767;
+                if (value < -32768) value = -32768;
+
+                const int16_t sample = (int16_t)value;
+                pcm[i] = sample;
+
+                const int32_t magnitude = sample < 0 ? -sample : sample;
+                if (magnitude > scaledPeak) scaledPeak = magnitude;
+                scaledSumSquares += (int64_t)sample * sample;
+            }
+            peak = scaledPeak;
+            sumSquares = scaledSumSquares;
+            appliedGain = (uint16_t)factor;
+        }
+    }
+    _appliedGain = appliedGain;
+    Serial.printf("MIC BLE: auto_gain=%u raw_peak=%ld final_peak=%ld\n",
+                  (unsigned)appliedGain, (long)rawPeak, (long)peak);
 
     const uint32_t dataBytes = (uint32_t)(recorded * sizeof(int16_t));
     _writeWavHeader(buffer, dataBytes);
@@ -444,12 +488,13 @@ void MicrophoneBleModule::_updateInfo(size_t size, size_t samples,
         ? (uint32_t)((uint64_t)samples * 1000ULL / _sampleRate)
         : 0;
 
-    char infoBuf[160];
+    char infoBuf[192];
     snprintf(infoBuf, sizeof(infoBuf),
              "{\"size\":%lu,\"rate\":%lu,\"duration_ms\":%lu,"
-             "\"peak\":%ld,\"rms\":%.1f,\"dbfs\":%.1f}",
+             "\"peak\":%ld,\"rms\":%.1f,\"dbfs\":%.1f,\"auto_gain\":%u}",
              (unsigned long)size, (unsigned long)_sampleRate,
-             (unsigned long)durationMs, (long)peak, rms, dbfs);
+             (unsigned long)durationMs, (long)peak, rms, dbfs,
+             (unsigned)_appliedGain);
     _infoChr->setValue(infoBuf);
 }
 

@@ -55,7 +55,7 @@ async def main():
     await api.capture_with_flash("night.jpg")
 
     # Microphone (AA00)
-    await api.set_microphone_settings(gain=800, sample_rate=16000)
+    await api.set_microphone_settings(gain_auto=1, sample_rate=16000)
     await api.record_audio("recording.wav", duration_ms=3000)
 
     # Speaker (AB00)
@@ -124,7 +124,7 @@ a disconnect error, but the ESP32 keeps playing. Reconnect and use
 | `record_audio(path, duration_ms)` | `output_path: str`, `duration_ms: int` | `dict` | Record a WAV clip and save it |
 | `stop_recording()` | — | `None` | Stop an in-progress recording |
 | `get_microphone_settings()` | — | `dict` | Read microphone settings |
-| `set_microphone_settings(**kwargs)` | `sample_rate, duration_ms, gain, ...` | `None` | Update microphone settings |
+| `set_microphone_settings(**kwargs)` | `sample_rate, duration_ms, gain, gain_auto, ...` | `None` | Update microphone settings |
 | `get_microphone_params()` | — | `dict` | Read valid microphone settings schema |
 | `get_microphone_info()` | — | `dict` | Read last recording metadata |
 | `upload_speaker_wav(path)` | `path: str` | `dict` | Upload a PCM WAV clip |
@@ -148,110 +148,40 @@ a disconnect error, but the ESP32 keeps playing. Reconnect and use
 | `get_config_schema()` | — | `str` | Read config schema |
 | `reset_config()` | — | `None` | Clear all config |
 
-## BLE Protocol Details
+## BLE Protocol
 
-### Camera Service (`0000CA00-0000-1000-8000-00805F9B34FB`)
+The wire protocol is defined in one place:
+[`firmware/apps/ApiBLE/PROTOCOL.md`](../firmware/apps/ApiBLE/PROTOCOL.md).
+It lists every service UUID, characteristic, payload shape, default value, range
+and error code. Do not copy it here.
 
-| Characteristic | UUID | Properties | Purpose |
-|---|---|---|---|
-| Control (CA01) | `...CA01` | Write | Commands: `snapshot`, `flash_snapshot`, `flash_on`, `flash_off` |
-| Settings (CA02) | `...CA02` | Write+Read | Key=value pairs: `quality=10,size=QVGA` |
-| Frame (CA03) | `...CA03` | Notify | Chunked JPEG delivery (chunk_size-byte chunks) |
-| Info (CA04) | `...CA04` | Read | Frame metadata: `{"size":N,"w":W,"h":H,"q":Q}` |
-| Params (CA05) | `...CA05` | Read | Valid settings schema |
+What this library adds on top of the raw protocol:
 
-Frame chunking protocol:
-1. First notification: `[4 bytes total_size LE]` + up to `chunk_size` bytes JPEG
-2. Subsequent: up to `chunk_size` bytes continuation
-3. Client accumulates until `total_size` reached
+- **Connection** — `ApiBleClient(device_name="ApiBLE")` scans for that advertised
+  name, connects, and negotiates an MTU.
+- **Chunk reassembly** — camera frames delivered on `ca03` and microphone clips on
+  `aa03` are collected until the 4-byte little-endian size header has been
+  satisfied, then written to a file.
+- **Upload** — the client prepends the 4-byte total size to the first `ab03`
+  write and sends the rest in MTU-sized pieces.
+- **Event waiting** — the client subscribes to `ab04` notifications instead of
+  polling, so `wait_for_speaker()` resolves on `play_done`, `stopped`, or `error`.
+- **Typed config** — CF01/CF02 values are converted to and from Python types
+  using the same bool/int/float/string rules as the firmware.
 
-The firmware auto-sizes `chunk_size` to the negotiated ATT MTU (one notification per chunk) and exposes `ble_mtu`, `chunk_size`, and `chunk_delay_ms` as persisted camera settings (see [BLE Throughput](../test/host/README.md#ble-throughput)). Set them over the air via `set_camera_settings`:
+### Throughput tuning from Python
+
+Camera transfer speed is dominated by how many notifications the JPEG needs. The
+firmware auto-sizes the chunk to the negotiated MTU. Override it, and the delay
+between chunks, when you need to:
 
 ```python
 await api.set_camera_settings(ble_mtu=517, chunk_delay_ms=2)
 ```
 
-### Microphone Service (`0000AA00-0000-1000-8000-00805F9B34FB`)
-
-| Characteristic | UUID | Properties | Purpose |
-|---|---|---|---|
-| Control (AA01) | `...AA01` | Write | Commands: `record`, `record:<ms>`, `stop` |
-| Settings (AA02) | `...AA02` | Write+Read | Key=value pairs: `sample_rate=16000,gain=400` |
-| Audio (AA03) | `...AA03` | Notify | Chunked WAV delivery |
-| Info (AA04) | `...AA04` | Read | Recording metadata: `{"size":N,"rate":R,"duration_ms":D,...}` |
-| Params (AA05) | `...AA05` | Read | Valid settings schema |
-
-WAV chunking uses the same framing as camera frames:
-
-1. First notification: `[4 bytes total_size LE]` + up to `chunk_size` bytes WAV
-2. Subsequent: up to `chunk_size` bytes continuation
-3. Client accumulates until `total_size` reached
-
-Recording settings are persisted in NVS namespace `"mic"`:
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `sample_rate` | `16000` | Capture rate in Hz |
-| `duration_ms` | `3000` | Default clip duration |
-| `gain` | `400` | Digital gain in percent (12 dB) |
-| `chunk_size` | `0` | `0` auto-sizes from the negotiated MTU |
-| `chunk_delay_ms` | `8` | Delay between audio notifications |
-
-The firmware applies a 100 Hz high-pass filter before sending audio.
-
-### Speaker Service (`0000AB00-0000-1000-8000-00805F9B34FB`)
-
-| Characteristic | UUID | Properties | Purpose |
-|---|---|---|---|
-| Control (AB01) | `...AB01` | Write | Commands: `play`, `stop`, `clear` |
-| Settings (AB02) | `...AB02` | Write+Read | `volume=70` |
-| Audio (AB03) | `...AB03` | Write | Chunked WAV upload; first write has a 4-byte LE total size |
-| Status (AB04) | `...AB04` | Read+Notify | State/event JSON |
-| Params (AB05) | `...AB05` | Read | Valid settings schema |
-
-Upload protocol:
-
-1. Host writes `[4-byte total WAV size][first chunk]` to AB03.
-2. Host writes the remaining chunks.
-3. Firmware sends `upload_done` or `upload_error` on AB04.
-4. Host writes `play` to AB01.
-5. Firmware sends `play_started`, then `play_done`, `stopped`, or `error`.
-
-WAV requirements: PCM, 16-bit, mono or stereo, 8–48 kHz, max 2 MB. The client
-waits on AB04 notifications rather than polling.
-
-Playback continues after BLE disconnect. Status notifications require an active
-connection; reconnect and call `get_speaker_status()` or `wait_for_speaker()`.
-
-### HardwareControl Service (`0000AC00-0000-1000-8000-00805F9B34FB`)
-
-| Characteristic | UUID | Properties | Purpose |
-|---|---|---|---|
-| Command (AC01) | `...AC01` | Write | JSON command |
-| Response (AC02) | `...AC02` | Notify | JSON response and `gpio.final` events |
-| Capabilities (AC03) | `...AC03` | Read | JSON protocol version and supported ops |
-
-Example:
-```json
-{"id":43,"op":"gpio.set_timed","pin":40,"value":0,"duration_ms":5000,"final_value":1}
-```
-
-`gpio.set_timed` requires all fields. The device owns the timer and emits a
-`gpio.final` event when the final state is applied.
-
-### Config Service (`0000CF00-0000-1000-8000-00805F9B34FB`)
-
-| Characteristic | UUID | Properties | Purpose |
-|---|---|---|---|
-| Control (CF01) | `...CF01` | Write | `key=val,key=val,...` partial updates |
-| State (CF02) | `...CF02` | Read | Full state string |
-| Schema (CF03) | `...CF03` | Read | Schema: `key:type:default` |
-
-Type auto-detection on first write:
-- `"true"` / `"false"` → bool
-- all digits → int
-- digits + `.` → float
-- else → String
+Both values persist in the firmware's NVS namespace `"cam"`, so they survive a
+reboot. See [PROTOCOL.md](../firmware/apps/ApiBLE/PROTOCOL.md#chunk-sizing) for
+the exact formula and the 20–510 byte clamp.
 
 ## Testing
 
@@ -280,7 +210,7 @@ uv run python test_api_ble.py --gpio-state
 | `Microphone unavailable` / `Speaker unavailable` | Reflash current ApiBLE firmware; the services are optional |
 | `Not connected` | Call `await api.connect()` first |
 | Speaker future never completes | Stay connected while waiting, or reconnect and read AB04 |
-| Quiet mic recording | Raise `gain` to 800; see `../docs/hardware.md` |
+| Quiet mic recording | Confirm `gain_auto=1`; see [`HARDWARE.md`](../firmware/device_drivers/HARDWARE.md) |
 | Quiet speaker | Use 5 V VIN and a 4 Ω ≥3 W speaker; set volume 100 |
 | `pin_reserved` | GPIO 1/14/41/42/47/48 are audio pins; use GPIO 40 |
 
@@ -291,9 +221,10 @@ uv run python test_api_ble.py --gpio-state
 
 ## Related
 
-- [Robotics root README](../README.md) — Full project overview
-- [docs/hardware.md](../docs/hardware.md) — Pin map, wiring, power, audio troubleshooting
-- [ApiBLE README](../firmware/apps/ApiBLE/README.md) — Firmware setup, tests, and Python examples
+- [ApiBLE BLE protocol](../firmware/apps/ApiBLE/PROTOCOL.md) — the wire specification this client implements
+- [Hardware guide](../firmware/device_drivers/HARDWARE.md) — pin map, wiring, power, audio troubleshooting
+- [ApiBLE README](../firmware/apps/ApiBLE/README.md) — firmware setup, tests, and Python examples
 - [camera_agent README](../camera_agent/README.md) — AI agent that uses this library
-- [test/host README](../test/host/README.md) — Detailed test documentation
+- [test/host README](../test/host/README.md) — detailed test documentation
 - [Firmware device drivers](../firmware/device_drivers/) — C++ drivers this library talks to
+- [Robotics root README](../README.md) — full project overview

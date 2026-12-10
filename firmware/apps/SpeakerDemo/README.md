@@ -19,7 +19,7 @@ Tone and sweep test for the **MAX98357A** I2S class-D amplifier. It plays
 - Connect the speaker only across `+` and `−`; the output is BTL.
 - Add 100 µF + 10 µF + 0.1 µF near VIN/GND.
 - 3.3 V / 8 Ω is quiet. For the rated 3 W use **5 V and a 4 Ω / ≥3 W speaker**.
-- See [docs/hardware.md](../../../docs/hardware.md).
+- See [HARDWARE.md](../../device_drivers/HARDWARE.md).
 
 ## Build and run
 
@@ -90,7 +90,8 @@ lib_extra_dirs = ../../device_drivers
 | Very quiet | Use 5 V VIN, 4 Ω ≥3 W speaker, GAIN GND, volume 100, add bulk capacitance |
 | Distorted | Lower volume/GAIN, check speaker rating and supply current |
 | Only one channel | Mono is duplicated to both I2S slots; verify LRC/BCLK wiring |
-| Works from `sample_voice.wav` but quiet from mic recording | The mic source is quieter; raise microphone gain and re-record |
+| Works from `sample_voice.wav` but quiet from mic recording | The mic source is quieter; enable `gain_auto=1` in ApiBLE and re-record |
 
 See [SpeakerController](../../device_drivers/SpeakerController/README.md),
-[ApiBLE](../ApiBLE/README.md), and [docs/hardware.md](../../../docs/hardware.md).
+[ApiBLE](../ApiBLE/README.md), and
+[HARDWARE.md](../../device_drivers/HARDWARE.md).

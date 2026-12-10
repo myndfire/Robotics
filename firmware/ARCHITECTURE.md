@@ -6,9 +6,10 @@ designed internally. It is a design document, not an API reference — see
 [`README.md`](README.md), [`apps/README.md`](apps/README.md),
 [`services/README.md`](services/README.md), and
 [`device_drivers/README.md`](device_drivers/README.md) for per-directory usage.
-For setup, wiring, tests, and Python examples, see
-[`apps/ApiBLE/README.md`](apps/ApiBLE/README.md) and
-[`../docs/hardware.md`](../docs/hardware.md).
+For setup, wiring, and tests, see
+[`apps/ApiBLE/README.md`](apps/ApiBLE/README.md),
+[`apps/ApiBLE/PROTOCOL.md`](apps/ApiBLE/PROTOCOL.md), and
+[`device_drivers/HARDWARE.md`](device_drivers/HARDWARE.md).
 
 ## Contents
 
@@ -338,119 +339,62 @@ client disconnects (`ApiBleManager.cpp`).
 
 ## BLE service map
 
-All services share one server and advertise as **ApiBLE**. UUID suffix
-`-0000-1000-8000-00805f9b34fb` is omitted below for readability.
+The wire protocol has one canonical definition:
+[`apps/ApiBLE/PROTOCOL.md`](apps/ApiBLE/PROTOCOL.md). It holds every service and
+characteristic UUID, the payload shape of each characteristic, the persisted
+defaults and their ranges, the chunk-sizing formula and the error codes.
 
-| Service | Characteristic | Properties | Payload |
-|---|---|---|---|
-| `CA00` Camera | `CA01` | Write | `snapshot`, `flash_snapshot`, `flash_on`, `flash_off` |
-| | `CA02` | Read + Write | CSV settings, e.g. `quality=20,vflip=1,...` |
-| | `CA03` | Notify | Chunked JPEG; first chunk starts with a 4-byte little-endian total size |
-| | `CA04` | Read | Frame info JSON: `{"size":N,"w":W,"h":H,"q":Q}` |
-| | `CA05` | Read | Settings schema JSON |
-| `AA00` Microphone | `AA01` | Write | `record`, `record:<ms>`, `stop` |
-| | `AA02` | Read + Write | CSV settings, e.g. `sample_rate=16000,gain=400,...` |
-| | `AA03` | Notify | Chunked WAV; first chunk starts with a 4-byte little-endian total size |
-| | `AA04` | Read | Recording info JSON: `{"size":N,"rate":R,"duration_ms":D,...}` |
-| | `AA05` | Read | Settings schema JSON |
-| `AB00` Speaker | `AB01` | Write | `play`, `stop`, `clear` |
-| | `AB02` | Read + Write | CSV settings, e.g. `volume=70` |
-| | `AB03` | Write | Chunked WAV upload; first write starts with a 4-byte little-endian total size |
-| | `AB04` | Read + Notify | Status/event JSON: `{"state":"playing","event":"play_started",...}` |
-| | `AB05` | Read | Settings schema JSON |
-| `HC00` Hardware | `AC01` | Write | JSON command, e.g. `{"id":43,"op":"gpio.set_timed","pin":40,"value":0,"duration_ms":5000,"final_value":1}` |
-| | `AC02` | Notify | JSON response and `gpio.final` events |
-| | `AC03` | Read | Capabilities JSON: protocol version and supported ops |
-| `CF00` Config | `CF01` | Write | `key=value,key=value,...` |
-| | `CF02` | Read | Full state string |
-| | `CF03` | Read | Schema: `key:type:default,...` |
+This section keeps only the design reasoning behind that shape.
 
-```mermaid
-flowchart LR
-    HOST["Host"]
+### Why one server with five services
 
-    subgraph Server["Shared BLE server — advertises as ApiBLE"]
-        subgraph CA["CA00 Camera"]
-            CA01["CA01 write<br/>snapshot · flash_snapshot<br/>flash_on · flash_off"]
-            CA02["CA02 read/write<br/>settings CSV"]
-            CA03["CA03 notify<br/>chunked JPEG"]
-            CA04["CA04 read<br/>frame info JSON"]
-            CA05["CA05 read<br/>settings schema"]
-        end
+All five modules attach to a single `BLEDevice` and a single `BLEServer`, so a
+host pairs once and talks to everything over one connection. `ApiBleManager`
+starts the server, applies the MTU cap before advertising, and restarts
+advertising when a client disconnects.
 
-        subgraph AA["AA00 Microphone"]
-            AA01["AA01 write<br/>record · record:ms · stop"]
-            AA02["AA02 read/write<br/>settings CSV"]
-            AA03["AA03 notify<br/>chunked WAV"]
-            AA04["AA04 read<br/>recording info JSON"]
-            AA05["AA05 read<br/>settings schema"]
-        end
+Each module owns one service and registers its own characteristics in `attach()`.
+That keeps the BLE wire definitions next to the pipeline that serves them:
 
-        subgraph AB["AB00 Speaker"]
-            AB01["AB01 write<br/>play · stop · clear"]
-            AB02["AB02 read/write<br/>settings CSV"]
-            AB03["AB03 write<br/>chunked WAV upload"]
-            AB04["AB04 read/notify<br/>status + events"]
-            AB05["AB05 read<br/>settings schema"]
-        end
+| Module | Service UUID block | Responsibility |
+|---|---|---|
+| `CameraBleModule` | `ca00` | Capture control, sensor settings, JPEG delivery |
+| `MicrophoneBleModule` | `aa00` | Record control, capture settings, WAV delivery |
+| `SpeakerBleModule` | `ab00` | WAV upload, playback control, status events |
+| `HardwareControlModule` | `ac00` | JSON GPIO commands, timed sets |
+| `ConfigBleModule` | `cf00` | Typed key/value settings in NVS |
 
-        subgraph HC["HC00 HardwareControl"]
-            AC01["AC01 write<br/>JSON command"]
-            AC02["AC02 notify<br/>responses + events"]
-            AC03["AC03 read<br/>capabilities"]
-        end
+HardwareControl is called *HC00* throughout the prose and in the log banner, but
+its real UUID block is `ac00`, and its characteristics are `ac01`-`ac03`. Match on
+`ac00`; the HC00 name is a label.
 
-        subgraph CF["CF00 Config"]
-            CF01["CF01 write<br/>key=value pairs"]
-            CF02["CF02 read<br/>state string"]
-            CF03["CF03 read<br/>schema"]
-        end
-    end
+### Why notify instead of read
 
-    HOST --> CA01
-    HOST --> CA02
-    CA03 --> HOST
-    CA04 --> HOST
-    CA05 --> HOST
-    HOST --> AA01
-    HOST --> AA02
-    AA03 --> HOST
-    AA04 --> HOST
-    AA05 --> HOST
-    HOST --> AB01
-    HOST --> AB02
-    HOST --> AB03
-    AB04 --> HOST
-    AB05 --> HOST
-    HOST --> AC01
-    AC02 --> HOST
-    AC03 --> HOST
-    HOST --> CF01
-    CF02 --> HOST
-    CF03 --> HOST
-```
+Camera frames, microphone clips and speaker events are all pushed with BLE
+**notifications** rather than polled with reads. A read round-trip per chunk would
+add a full connection interval of latency to every chunk, making a 100 KB JPEG
+painfully slow. Notifications let the firmware stream at the link rate, and the
+host only has to append bytes until the 4-byte size header is satisfied.
+
+### Why text payloads
+
+Commands, settings and metadata are plain text: `key=value` for settings, short
+verb commands (`snapshot`, `play`), and JSON for structured replies. A host can
+be written in any language without a binary codec, and a problem is visible in a
+serial log or a BLE sniffer as readable text.
 
 ### Camera settings
 
-`CA02` accepts a comma-separated partial update with these keys:
+The accepted `CA02` keys, their ranges and their defaults are listed in
+[`apps/ApiBLE/PROTOCOL.md`](apps/ApiBLE/PROTOCOL.md#camera-service--0000ca00).
+Only the behaviour belongs here:
 
-`size`, `quality`, `brightness`, `contrast`, `saturation`, `effect`, `vflip`,
-`hflip`, `wb`, `aec`, `shutter`, `gain`, `flash_gain`, `flash_shutter`,
-`chunk_size`, `chunk_delay_ms`, `ble_mtu`.
-
-`CA05` advertises a schema for the following subset: `quality`, `brightness`,
-`contrast`, `saturation`, `effect`, `vflip`, `hflip`, `wb`, `aec`, `shutter`,
-`gain`, `chunk_size`, `chunk_delay_ms`, `ble_mtu`. It does not currently include
-`size`, `flash_gain`, or `flash_shutter`.
-
-Most sensor-backed keys take effect immediately. `size` is persisted and applied
-on the next boot; `flash_gain` and `flash_shutter` are consumed by
-`flash_snapshot` and `flash_on`.
-The chunk and MTU keys configure delivery, not the sensor.
-
-Defaults at first boot: `QVGA`, JPEG quality `20`, `vflip=1`, `hflip=0`,
-white balance `auto`, AEC `on`, auto chunk size, chunk delay `8 ms`, local MTU
-cap `517`.
+- Most sensor-backed keys take effect immediately.
+- `size` is persisted and applied on the next boot, because changing resolution
+  reinitialises the sensor and the frame queue.
+- `flash_gain` and `flash_shutter` are consumed only by `flash_snapshot` and
+  `flash_on`; they are not part of the `CA05` schema.
+- `chunk_size`, `chunk_delay_ms` and `ble_mtu` configure delivery, not the sensor.
 
 ## Camera pipeline
 
@@ -539,9 +483,10 @@ Chunk sizing:
 
 AA00 records on demand. An AA01 write of `record` or `record:<ms>` enqueues a
 request; `mic_task` allocates a PSRAM buffer, captures 320-sample blocks from
-`MicrophoneController`, applies digital gain, writes a 44-byte WAV header,
-updates AA04, and sends the clip over AA03. `stop` sets an atomic flag checked
-by the recording loop, so it can end a clip early while the worker is busy.
+`MicrophoneController`, applies the configured gain or auto-gain
+normalization, writes a 44-byte WAV header, updates AA04, and sends the clip
+over AA03. `stop` sets an atomic flag checked by the recording loop, so it can
+end a clip early while the worker is busy.
 
 ```mermaid
 flowchart LR
@@ -556,8 +501,11 @@ flowchart LR
 ```
 
 Default capture is 16 kHz mono 16-bit PCM with a 100 Hz high-pass filter;
-`sample_rate`, `duration_ms`, and `gain` (default 400 = 12 dB) are persisted
-settings. Clips are capped at 30 s and fully buffered
+`sample_rate`, `duration_ms`, `gain` (default 400 = 12 dB), and `gain_auto`
+(default 1) are persisted settings. With `gain_auto` on, the capture runs at
+unity and one factor scales the finished clip to about −3 dBFS
+(`MicrophoneBleModule::TARGET_PEAK`), capped at `MAX_AUTO_GAIN` (3160%, about
++30 dB). Clips are capped at 30 s and fully buffered
 before transfer, using the same `chunk_size` / `chunk_delay_ms` knobs as the
 camera. The I2S bus uses BCLK=GPIO14, WS=GPIO41, DIN=GPIO42, with the INMP441
 `L/R` pin tied to GND for the left channel.
@@ -792,7 +740,7 @@ The camera, microphone, speaker, GPIO, and config backends use `StorageControlle
 | Namespace | Owner | Keys |
 |---|---|---|
 | `cam` | `CameraBleModule` | `quality`, `brightness`, `contrast`, `saturation`, `effect`, `vflip`, `hflip`, `aec`, `shutter`, `gain`, `flash_gain`, `flash_shutter`, `chunk_size`, `chunk_delay_ms`, `ble_mtu` |
-| `mic` | `MicrophoneBleModule` | `sample_rate`, `duration_ms`, `gain`, `chunk_size`, `chunk_delay_ms` |
+| `mic` | `MicrophoneBleModule` | `sample_rate`, `duration_ms`, `gain`, `gain_auto`, `chunk_size`, `chunk_delay_ms` |
 | `spk` | `SpeakerBleModule` | `volume` |
 | `gpio` | `GpioModule` | `pins` (serialized `num:mode:value;...`) |
 | `cfg` | `ConfigBleModule` | `__registry` (type registry) plus up to 16 user keys |

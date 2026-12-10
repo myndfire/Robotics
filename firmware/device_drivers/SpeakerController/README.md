@@ -112,11 +112,11 @@ void loop() {
 |---|---|
 | No sound | Verify VIN, common GND, SD high, GAIN GND, and speaker across +/− |
 | Very quiet | Use 5 V VIN and a 4 Ω ≥3 W speaker; set volume 100; add bulk capacitance |
-| Quiet only for microphone recordings | The source is lower than a generated voice/tone; raise microphone gain and re-record |
+| Quiet only for microphone recordings | The source is lower than a generated voice/tone; use ApiBLE `gain_auto=1` and re-record |
 | Distorted | Lower volume/GAIN; check speaker rating and supply current |
 | `i2s_driver_install failed` | Another peripheral owns that I2S port; choose a different port |
 | GPIO 1/47/48 unavailable via HC00 | They are reserved for the speaker in ApiBLE |
 
 See [SpeakerDemo](../../apps/SpeakerDemo/README.md),
 [ApiBLE](../../apps/ApiBLE/README.md), and
-[docs/hardware.md](../../../docs/hardware.md).
+[HARDWARE.md](../HARDWARE.md).

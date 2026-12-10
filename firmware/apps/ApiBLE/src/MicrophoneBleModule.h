@@ -25,7 +25,7 @@
  *   AA05 Read       — settings params schema
  *
  * Settings are persisted to NVS namespace "mic":
- *   sample_rate, duration_ms, gain, chunk_size, chunk_delay_ms
+ *   sample_rate, duration_ms, gain, gain_auto, chunk_size, chunk_delay_ms
  *
  * The worker task records into a PSRAM buffer, builds a 44-byte WAV
  * header, updates AA04, then sends the clip over AA03.
@@ -65,6 +65,12 @@ private:
     static const uint32_t DEFAULT_SAMPLE_RATE = 16000;
     static const uint32_t DEFAULT_DURATION_MS = 3000;
     static const uint16_t DEFAULT_GAIN = 400;
+    static const uint16_t TARGET_PEAK = 22937; // -3 dBFS
+    static const uint16_t MAX_AUTO_GAIN = 3160; // +30 dB
+    static const uint16_t MIN_AUTO_GAIN = 25;   // -12 dB trim
+    static const uint16_t MIN_AUTO_PEAK = 16;   // noise guard
+    static const uint16_t DEFAULT_AUTO_GAIN = 1; // auto on
+    static const uint16_t DEFAULT_APPLIED_GAIN = 100;
     static const uint16_t CHUNK_SIZE_DEF = 240;
     static const uint16_t MTU_MIN = 23;
 
@@ -112,5 +118,7 @@ private:
     uint16_t _chunkSize{CHUNK_SIZE_DEF};
     uint16_t _chunkSizeOverride{0};
     uint16_t _chunkDelayMs{8};
+    uint16_t _autoGain{DEFAULT_AUTO_GAIN};
+    uint16_t _appliedGain{DEFAULT_APPLIED_GAIN};
     uint16_t _negotiatedMtu{0};
 };

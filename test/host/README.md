@@ -11,7 +11,8 @@ These are hardware tests, not unit tests. Python-library unit tests live in
 - **Bluetooth enabled** on your laptop (System Settings > Bluetooth > On)
 - **PlatformIO** installed once as a uv tool: `uv tool install platformio==6.1.19`
 - Optional: **ffmpeg** for generating known-level WAV test files
-- Audio wiring from [docs/hardware.md](../../docs/hardware.md) for mic/speaker tests
+- Audio wiring from
+  [HARDWARE.md](../../firmware/device_drivers/HARDWARE.md) for mic/speaker tests
 
 ## Quick Start
 
@@ -43,7 +44,7 @@ uv run python test_api_ble.py --snapshot
 Audio loopback check:
 
 ```bash
-uv run python test_api_ble.py --set-mic gain=800,sample_rate=16000
+uv run python test_api_ble.py --set-mic gain_auto=1,sample_rate=16000
 uv run python test_api_ble.py --record-ms 3000 --record mic.wav
 uv run python test_api_ble.py --speaker-volume 100 --play-wav mic.wav
 ```
@@ -104,7 +105,7 @@ uv run python test_api_ble.py --ble-mtu 517           # local ATT MTU cap (23-51
 uv run python test_api_ble.py --record test.wav        # record using firmware duration
 uv run python test_api_ble.py --record-ms 2000 --record test.wav
 uv run python test_api_ble.py --mic-settings           # read microphone settings
-uv run python test_api_ble.py --set-mic gain=200       # change microphone setting
+uv run python test_api_ble.py --set-mic gain_auto=1      # change microphone setting
 uv run python test_api_ble.py --mic-params             # valid microphone schema
 uv run python test_api_ble.py --mic-info               # last recording metadata
 
@@ -136,101 +137,49 @@ uv run python test_api_ble.py --schema                # read config schema
 uv run python test_api_ble.py --clear-config          # clear all config
 ```
 
-### BLE Protocol Reference
+### BLE protocol
 
-#### Camera Service (CA00)
+The full wire protocol — every UUID, characteristic, payload, default, range and
+error code — lives in one place:
+[`firmware/apps/ApiBLE/PROTOCOL.md`](../../firmware/apps/ApiBLE/PROTOCOL.md).
+Do not copy it here.
 
-| Char | UUID | Properties | Purpose |
-|---|---|---|---|
-| CA01 | `0000CA01-...` | Write | `snapshot`, `flash_snapshot`, `flash_on`, `flash_off` |
-| CA02 | `0000CA02-...` | Write+Read | Settings string (`quality=10,vflip=0,...`) |
-| CA03 | `0000CA03-...` | Notify | Chunked JPEG (chunk_size-byte chunks, 4-byte LE size header) |
-| CA04 | `0000CA04-...` | Read | Frame info JSON: `{"size":N,"w":W,"h":H,"q":Q}` |
-| CA05 | `0000CA05-...` | Read | Valid settings schema JSON |
+This directory adds the command-line way to exercise the protocol. The flags above
+map onto the characteristics like this:
 
-#### Microphone Service (AA00)
+| Flags | Service | Characteristics |
+|---|---|---|
+| `--snapshot`, `--flash`, `--stream`, `--set-cam`, `--cam-params` | Camera `ca00` | `ca01`–`ca05` |
+| `--record`, `--mic-settings`, `--set-mic`, `--mic-info` | Microphone `aa00` | `aa01`–`aa05` |
+| `--play-wav`, `--upload-wav`, `--speaker-status`, `--set-speaker` | Speaker `ab00` | `ab01`–`ab05` |
+| `--pin`, `--set-pin`, `--get-pin`, `--gpio-timed`, `--gpio-state` | HardwareControl `ac00` | `ac01`–`ac03` |
+| `--config`, `--show-config`, `--schema` | Config `cf00` | `cf01`–`cf03` |
 
-| Char | UUID | Properties | Purpose |
-|---|---|---|---|
-| AA01 | `0000AA01-...` | Write | `record`, `record:<ms>`, `stop` |
-| AA02 | `0000AA02-...` | Write+Read | Settings string (`sample_rate=16000,gain=400,...`) |
-| AA03 | `0000AA03-...` | Notify | Chunked WAV (chunk_size-byte chunks, 4-byte LE size header) |
-| AA04 | `0000AA04-...` | Read | Recording info JSON: `{"size":N,"rate":R,"duration_ms":D,...}` |
-| AA05 | `0000AA05-...` | Read | Valid settings schema JSON |
+GPIO **40** is the only pin available for GPIO commands, and only when the TF card
+is unused. Audio pins are reserved and answer `pin_reserved`; see
+[`HARDWARE.md`](../../firmware/device_drivers/HARDWARE.md) for the reserved set and
+why it comes from the driver headers.
 
-Recording settings are persisted in NVS namespace `"mic"`: `sample_rate` (default
-16000), `duration_ms` (default 3000, max 30000), `gain` (percent, default 400),
-`chunk_size` (0 = auto from MTU), and `chunk_delay_ms` (default 8). The firmware
-applies a 100 Hz high-pass filter to remove DC drift and low-frequency rumble.
-
-#### Speaker Service (AB00)
-
-| Char | UUID | Properties | Purpose |
-|---|---|---|---|
-| AB01 | `0000AB01-...` | Write | `play`, `stop`, `clear` |
-| AB02 | `0000AB02-...` | Write+Read | Settings string (`volume=70`) |
-| AB03 | `0000AB03-...` | Write | Chunked WAV upload; first write has a 4-byte LE total size |
-| AB04 | `0000AB04-...` | Read+Notify | Status/event JSON, e.g. `{"state":"playing","event":"play_started",...}` |
-| AB05 | `0000AB05-...` | Read | Valid settings schema JSON |
-
-Upload flow:
-
-1. Host writes the WAV size and first chunk to AB03.
-2. Host writes the remaining chunks.
-3. Firmware reports `upload_done` or `upload_error` on AB04.
-4. Host writes `play` to AB01.
-5. Firmware reports `play_started`, then `play_done`, `stopped`, or `error`.
-
-WAV requirements: PCM, 16-bit, mono or stereo, 8–48 kHz, maximum 2 MB.
-Playback continues after BLE disconnect. Status notifications require an active
-connection; reconnect and read AB04 or run `--wait-speaker` to check the state.
-
-Generate test audio with `ffmpeg`:
-
-```bash
-# 3 s, 1 kHz tone at about -1 dBFS
-ffmpeg -y -f lavfi -i "aevalsrc=0.9*sin(2*PI*1000*t):s=16000:d=3" \
-  -ac 1 -c:a pcm_s16le sample_1khz.wav
-
-# Voice sample (macOS)
-say -o /tmp/sample_voice.aiff "Testing the MAX98357A speaker"
-ffmpeg -y -i /tmp/sample_voice.aiff -ar 16000 -ac 1 \
-  -c:a pcm_s16le sample_voice.wav
-```
-
-#### HardwareControl Service (HC00)
-
-| Char | UUID | Properties | Purpose |
-|---|---|---|---|
-| AC01 | `0000AC01-...` | Write | JSON command, e.g. `{"id":43,"op":"gpio.set_timed","pin":40,"value":0,"duration_ms":5000,"final_value":1}` |
-| AC02 | `0000AC02-...` | Notify | JSON response and `gpio.final` events |
-| AC03 | `0000AC03-...` | Read | JSON capabilities and protocol version |
-
-GPIO **40** is the remaining HC00 pin (shared with TF-card DAT0). GPIO **14, 41, 42** are reserved for the INMP441 I2S bus, and GPIO **1, 47, 48** are reserved for the MAX98357A I2S bus in ApiBLE. GPIO commands for reserved pins reject with `pin_reserved`.
-
-HC00 requires a negotiated MTU large enough for the JSON command. The test client prints `HardwareControl unavailable` if the firmware does not expose HC00.
-
-#### Config Service (CF00)
-
-| Char | UUID | Properties | Purpose |
-|---|---|---|---|
-| CF01 | `0000CF01-...` | Write | `key=val,key=val,...` partial updates |
-| CF02 | `0000CF02-...` | Read | Full state string of all stored keys |
-| CF03 | `0000CF03-...` | Read | Schema: `key:type:default,key2:type2:default2,...` |
-
-Type auto-detection: `true`/`false` → bool, all-digits → int, digits+`.` → float, else → String.
+HC00 needs a negotiated MTU large enough to carry the JSON command. If the
+firmware does not expose the service, the client prints
+`HardwareControl unavailable`.
 
 ### BLE Throughput
 
-Photo speed over BLE is dominated by the JPEG transfer, not the capture (the firmware pre-captures continuously at ~20 FPS into a buffered queue). Three firmware-side knobs — persistent, set over the air, stored in NVS (`"cam"` namespace):
+Photo speed over BLE is dominated by the JPEG transfer, not the capture: the
+firmware pre-captures continuously at about 20 FPS into a buffered queue.
+
+Three firmware settings control transfer speed. They persist in the NVS namespace
+`"cam"` and are explained in full in
+[PROTOCOL.md](../../firmware/apps/ApiBLE/PROTOCOL.md#chunk-sizing):
 
 | Setting | Default | Range | Meaning |
 |---|---|---|---|
-| `ble_mtu` | `517` | `23–517` | Local ATT MTU cap applied at startup (`BLEDevice::setMTU`). Each host negotiates its own MTU per connection (macOS/CoreBluetooth auto-negotiates). |
-| `chunk_size` | `0` (auto) | `0–510` | JPEG chunk size in bytes. `0` auto-sizes to fit one notification: `mtu − 3 − 4` (reserving the 4-byte size header). A fixed value overrides auto-sizing. |
-| `chunk_delay_ms` | `8` | `0–1000` | Delay between notified chunks. Lower = higher throughput; increase if the link drops chunks. |
+| `ble_mtu` | 517 | 23–517 | Local ATT MTU cap, applied before advertising. Each host still negotiates its own. |
+| `chunk_size` | 0 (auto) | 0–510 | Bytes per notification. `0` sizes it from the MTU. |
+| `chunk_delay_ms` | 8 | 0–1000 | Pause between notifications. Lower is faster but can drop chunks. |
 
-Example — enable a large MTU and drop the inter-chunk delay:
+Try a large MTU with no inter-chunk delay:
 
 ```bash
 uv run python test_api_ble.py --ble-mtu 517 --chunk-delay-ms 2
@@ -293,7 +242,7 @@ Valid `size` values: `96x96`, `QQVGA`, `QCIF`, `HQVGA`, `240x240`, `QVGA` (defau
 |---|---|
 | `Microphone unavailable` | Reflash current ApiBLE; check AA00 service |
 | Mic recording all zeros | L/R=GND, SD=GPIO42, clocks on 14/41, no HC00 conflict |
-| Mic recording is quiet | `--set-mic gain=800`, speak closer, verify 3.3 V |
+| Mic recording is quiet | Confirm `gain_auto=1`, speak closer, verify 3.3 V |
 | Speaker unavailable | Reflash current ApiBLE; check AB00 service |
 | Speaker is silent | SD high, GAIN GND, speaker across +/−, VIN present |
 | Speaker is very quiet | Use 5 V VIN and a 4 Ω ≥3 W speaker; volume 100; bulk capacitance |
