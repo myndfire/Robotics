@@ -6,7 +6,7 @@ and two layers of reusable libraries.
 ```
 firmware/
 ├── apps/            # Flashable PlatformIO apps (main.cpp + platformio.ini)
-├── services/        # Service libraries (library.json): protocols, no hardware
+├── services/        # Service libraries (library.json): reusable jobs, no hardware of their own
 └── device_drivers/  # Hardware driver libraries (library.json): hardware only
 ```
 
@@ -30,21 +30,29 @@ lib_extra_dirs =
     ../../device_drivers    # firmware/device_drivers/
 ```
 
-Which app uses which service is listed in
-[`apps/README.md`](apps/README.md#apps).
+Each app's README lists the services and drivers it composes;
+[`apps/README.md`](apps/README.md) walks through the first flash of one app.
 
 ## Build, flash and test
 
 Every app is a standalone PlatformIO project, and every firmware check is "does
 it compile". There is no C++ unit-test framework that runs on your laptop.
 
-The exact commands live in one place:
-[`AGENTS.md`](../AGENTS.md#build). In short, `cd` into the app and run `pio run`;
-add `--target upload` to flash it, and `--target monitor` to open the serial
-console.
+Install PlatformIO once:
+
+```bash
+brew install platformio
+```
+
+Success: `pio --version` prints `6.2.0` or newer.
+
+Then `cd` into the app and run `pio run`; add `--target upload` to flash it, and
+`--target monitor` to open the serial console. Each app's README repeats these
+steps.
 
 Host integration tests that talk to a real board live in
-[`test/host`](../test/host/README.md).
+[`test/host`](../test/host/README.md) for BLE and in
+[`apps/ApiHTTP/test`](apps/ApiHTTP/test/README.md) for HTTP.
 
 ## Targets
 
@@ -62,19 +70,37 @@ For the pin map, wiring, power and reserved pins, see
 with five services — HardwareControl, Camera, Microphone, Speaker and Config —
 and advertises as **"ApiBLE"**.
 
-ApiBLE is self-contained: those five modules live in `apps/ApiBLE/src`, and the
-app does not link any library from `services/`. Its wire protocol is defined in
+Those five modules live in `apps/ApiBLE/src`. The one library it takes from
+`services/` is `CameraSettings`, which it shares with ApiHTTP so both expose
+the same camera keys and defaults. Its wire protocol is defined in
 [`apps/ApiBLE/PROTOCOL.md`](apps/ApiBLE/PROTOCOL.md).
+
+## The ApiHTTP app
+
+[`apps/ApiHTTP`](apps/ApiHTTP/) is the Wi-Fi sibling: the same camera over HTTP
+instead of BLE. It joins a network through a captive portal, serves JPEG stills,
+persists camera settings, and keeps a permanent `<id>-Setup` network so it stays
+reachable when its address changes.
+
+ApiHTTP keeps its own documentation in its own folder, and it links the same
+`services/CameraSettings` library as ApiBLE — that shared schema is what makes
+`{"quality":20}` here and `quality=20` over Bluetooth mean the same thing:
+[`README.md`](apps/ApiHTTP/README.md) to build and use it,
+[`API.md`](apps/ApiHTTP/API.md) for the wire contract, and
+[`DESIGN.md`](apps/ApiHTTP/DESIGN.md) for the internals.
 
 ## Where to read more
 
 | Document | What is inside |
 |---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How the layers fit together and how ApiBLE is designed internally |
-| [`apps/README.md`](apps/README.md) | Every flashable app, and which services each one uses |
+| [`apps/README.md`](apps/README.md) | Flash ApiHTTP from zero: a guided walkthrough |
 | [`services/README.md`](services/README.md) | Reusable service libraries |
 | [`device_drivers/README.md`](device_drivers/README.md) | Hardware driver libraries |
 | [`device_drivers/HARDWARE.md`](device_drivers/HARDWARE.md) | Pin map, wiring, power, audio troubleshooting |
 | [`apps/ApiBLE/PROTOCOL.md`](apps/ApiBLE/PROTOCOL.md) | The BLE wire protocol |
-| [`../AGENTS.md`](../AGENTS.md) | Build commands, test commands, code style |
+| [`apps/ApiHTTP/README.md`](apps/ApiHTTP/README.md) | The Wi-Fi camera app: build, flash, set up, use |
+| [`apps/ApiHTTP/API.md`](apps/ApiHTTP/API.md) | The HTTP API contract |
+| [`apps/ApiHTTP/DESIGN.md`](apps/ApiHTTP/DESIGN.md) | The ApiHTTP internals |
+| [`apps/ApiHTTP/test/README.md`](apps/ApiHTTP/test/README.md) | The HTTP hardware test scripts |
 | [`../README.md`](../README.md) | Project overview |

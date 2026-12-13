@@ -12,14 +12,18 @@ StorageController::StorageController()
     , _open(false)
 {}
 
-void StorageController::begin(const char* ns) {
+bool StorageController::begin(const char* ns) {
     // If already open with a different namespace, close first.
     if (_open) {
         end();
     }
+    if (!ns || !*ns) return false;
     _namespace = ns;
-    _prefs.begin(_namespace.c_str(), false);  // false = read-write
-    _open = true;
+    // Preferences rejects namespaces longer than 15 characters, so ask it
+    // instead of duplicating the limit here.
+    _open = _prefs.begin(ns, false);   // false = read-write
+    if (!_open) _namespace = "";
+    return _open;
 }
 
 void StorageController::end() {

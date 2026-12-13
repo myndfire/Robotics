@@ -5,6 +5,10 @@
 #include <BLECharacteristic.h>
 #include <BLE2902.h>
 #include <CameraController.h>
+#include <CameraSettings.h>
+#include <CameraSettingsCodec.h>
+#include <CameraSettingsSchema.h>
+#include <CameraSettingsStore.h>
 #include <StorageController.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -108,8 +112,6 @@ private:
 
     String _buildSettingsString() const;
     void   _parseSettingsString(const String& s);
-    String _frameSizeToString() const;
-    String _wbToString() const;
     String _buildParamsJson() const;
     void   _applyChunkConfig();
 
@@ -140,21 +142,11 @@ private:
     volatile bool        _flashCaptureInProgress{false};
 
     // ── Settings state ──────────────────────────────────────────
-    CameraController::FrameSize    _frameSize{CameraController::QVGA};
-    uint8_t                        _jpegQuality{20};
-    int8_t                         _brightness{0};
-    int8_t                         _contrast{0};
-    int8_t                         _saturation{0};
-    int                            _specialEffect{0};
-    bool                           _vflip{true};
-    bool                           _hflip{false};
-    CameraController::WhiteBalance _wb{CameraController::WB_AUTO};
+    // The camera settings live in the shared schema, so this app and ApiHTTP
+    // read and write exactly the same keys, ranges and defaults.
+    CameraSettings                 _settings;
+    CameraSettingsStore            _cameraStore;
     bool                           _flashOn{false};
-    bool                           _aecOn{true};
-    uint16_t                       _shutter{0};
-    uint8_t                        _gain{0};
-    uint8_t                        _flashGain{20};
-    uint16_t                       _flashShutter{800};
     bool                           _savedAecOn{true};
     uint16_t                       _savedShutter{0};
     uint8_t                        _savedGain{0};

@@ -129,7 +129,7 @@ camera_agent/
 | **Hardware** | ESP32-S3 CAM board with OV2640/OV3660 camera |
 | **Firmware** | ApiBLE firmware with HC00 HardwareControl and `flash_snapshot` support flashed on ESP32-S3 |
 | **Host OS** | macOS, Linux, or Windows with Bluetooth |
-| **Python** | 3.11+ with [uv](https://docs.astral.sh/uv/) |
+| **Python** | 3.14+ with [uv](https://docs.astral.sh/uv/) |
 | **LLM** | vLLM (or any OpenAI-compatible server) serving a multimodal model such as `Qwen3-VL-4B-Instruct-4bit` |
 
 ## Setup
@@ -139,7 +139,7 @@ camera_agent/
 Install PlatformIO once:
 
 ```bash
-uv tool install platformio==6.1.19
+brew install platformio
 ```
 
 Then flash from the firmware app directory:

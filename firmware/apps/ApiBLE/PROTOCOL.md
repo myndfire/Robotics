@@ -55,12 +55,19 @@ Source: `CameraBleModule.cpp`.
 
 ### Settings keys
 
-`CA02` accepts a partial update. Keys not mentioned stay unchanged. The full set
-is: `size`, `quality`, `brightness`, `contrast`, `saturation`, `effect`, `vflip`,
-`hflip`, `wb`, `aec`, `shutter`, `gain`, `flash_gain`, `flash_shutter`,
-`chunk_size`, `chunk_delay_ms`, `ble_mtu`.
+`CA02` accepts a partial update. Keys not mentioned stay unchanged. The camera
+keys are defined once, in `firmware/services/CameraSettings`, and ApiHTTP serves
+the same ones as JSON. The camera set is: `size`, `quality`, `brightness`,
+`contrast`, `saturation`, `effect`, `vflip`, `hflip`, `wb`, `aec`, `shutter`,
+`gain`, `flash_gain`, `flash_shutter`.
 
-`CA05` advertises ranges for a subset. Values from `CameraBleModule.cpp`:
+Three keys are BLE transport settings and exist only here: `chunk_size`,
+`chunk_delay_ms`, `ble_mtu`. A bad camera value is rejected as a whole (the
+previous settings stay in force) and logged on the serial console; BLE has no
+error reply channel, which is why the HTTP API reports the same rejection as
+`400 {"error":"bad_value"}`.
+
+`CA05` advertises the shared camera schema plus the three transport keys:
 
 | Key | Range | Default |
 |---|---|---|
@@ -78,20 +85,27 @@ is: `size`, `quality`, `brightness`, `contrast`, `saturation`, `effect`, `vflip`
 | `chunk_size` | 0–510, `0` means auto | 0 |
 | `chunk_delay_ms` | 0–1000 | 8 |
 | `ble_mtu` | 23–517 | 517 |
+| `flash_gain` | 0–30 | 20 |
+| `flash_shutter` | 0–1200 | 800 |
+| `size` | see below | `qvga` |
 
-`size` is not in the schema. It is accepted, saved, and applied on the next boot.
-The valid values are `96x96`, `QQVGA`, `QCIF`, `HQVGA`, `240x240`, `QVGA`
-(default), `CIF`, `HVGA`, `VGA`, `SVGA`, `XGA`, `HD`, `SXGA`, `UXGA`, `FHD`,
-`QXGA`.
+`size` accepts `96x96`, `qqvga`, `qcif`, `hqvga`, `240x240`, `qvga` (default),
+`cif`, `hvga`, `vga`, `svga`, `xga`, `hd`, `sxga`, `uxga`, `fhd`, `p_hd`, `p_3mp`,
+`qxga`, `qhd`, `wqxga`, `p_fhd`, `qsxga`. Names are case-insensitive and are
+written in lower case, matching the HTTP API.
 
 Most sensor keys take effect immediately. `flash_gain` and `flash_shutter` are
 only used by `flash_snapshot` and `flash_on`.
 
 ### Settings that are persisted
 
-Camera settings live in the NVS namespace `"cam"` (`CameraBleModule.cpp`,
-`_store.begin("cam")`). **NVS** is the chip's small key/value store that survives
-a power cut.
+Camera settings live in the NVS namespace `"cam"` and are written by the same
+`CameraSettingsStore` that ApiHTTP uses, so a setting changed over Bluetooth is
+visible over HTTP immediately and after a reboot. **NVS** is the chip's small
+key/value store that survives a power cut.
+
+The three transport keys are stored separately in the `"camble"` namespace,
+because they only mean something over Bluetooth.
 
 ## Microphone service — `0000aa00`
 

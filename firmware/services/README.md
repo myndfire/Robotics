@@ -1,23 +1,24 @@
 # firmware/services
 
-Reusable service **libraries**. A service owns a protocol — BLE, HTTP, Serial,
-timed control, a dashboard — and composes hardware drivers from
+Reusable service **libraries**. A service owns a job — sensor monitoring, timed
+control, a dashboard — and composes hardware drivers from
 `firmware/device_drivers/`. Each has a clean C++ API and a `library.json`
 manifest so PlatformIO can resolve it.
 
 Services are **not flashable**. They have no `main.cpp` and no `platformio.ini`,
 so there is nothing to upload. A service is compiled only into the apps that add
-`../../services` to their `lib_extra_dirs`. The default `ApiBLE` app does **not**
-link anything from this directory.
+`../../services` to their `lib_extra_dirs`. `ApiHTTP` and `ApiBLE` both link
+`CameraSettings`, which is what keeps their camera APIs in step; the other apps
+link only the services they need.
 
 ## Service index
 
 | Service | Composes | Used by | Description |
 |---|---|---|---|
-| [CameraWebServer](CameraWebServer/) | CameraController, WiFiManager, WebServer | `CameraWebServerDemo` | WiFi MJPEG camera server with a captive portal, dashboard, snapshot and live stream. |
 | [MoistureMonitor](MoistureMonitor/) | MoistureSensorController, DisplayController, StorageController | `MoistureMonitorDemo`, `MoisturePump` | Soil moisture monitoring with DRY/WET/OK status, FreeRTOS tasks, NVS calibration. |
 | [TimedCycleController](TimedCycleController/) | RelayController, DisplayController, StorageController | `TimedCycleControllerDemo`, `MoisturePump` | Duty-cycle pump and solenoid control with NVS-saved on/off durations and OLED countdowns. |
 | [StatusDashboard](StatusDashboard/) | DisplayController, WiFi | `StatusDashboardDemo`, `StatusPanel` | Scrolling OLED telemetry: uptime, heap, PSRAM, WiFi signal, SDK version. |
+| [CameraSettings](CameraSettings/) | CameraController, StorageController | `ApiHTTP`, `ApiBLE` | The one camera settings schema: keys, ranges, defaults, JSON and text codecs, the params document, and NVS persistence. Keeps the HTTP and BLE camera APIs identical. |
 
 ## How the layers stack
 
@@ -52,6 +53,7 @@ lib_extra_dirs =
 | Firmware service | Python client | Import |
 |---|---|---|
 | ApiBLE (app, not a service here) | ApiBleClient | `from embedded_system_services.api_ble import ApiBleClient` |
+| ApiHTTP (app, not a service here) | ApiHttpClient | `from embedded_system_services.api_http import ApiHttpClient` |
 
 For host-side usage, set up the canonical environment with `cd test/host && uv sync`.
 See [`test/host`](../../test/host/README.md) for examples and

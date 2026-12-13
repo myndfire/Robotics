@@ -101,7 +101,7 @@ void MicrophoneBleModule::attach(BLEServer* server) {
         };
         _settingsChr->setCallbacks(new CB(this));
     }
-    _settingsChr->setValue(std::string(_buildSettingsString().c_str()));
+    _settingsChr->setValue(String(_buildSettingsString()));
 
     // AA03 — Audio (notify) + CCCD descriptor
     _audioChr = _service->createCharacteristic(
@@ -116,7 +116,7 @@ void MicrophoneBleModule::attach(BLEServer* server) {
     // AA05 — Params (read)
     _paramsChr = _service->createCharacteristic(
         PARAMS_CHAR_UUID, BLECharacteristic::PROPERTY_READ);
-    _paramsChr->setValue(std::string(_buildParamsJson().c_str()));
+    _paramsChr->setValue(String(_buildParamsJson()));
 
     _service->start();
     Serial.println("MicrophoneBleModule: AA00 service attached");
@@ -246,11 +246,11 @@ void MicrophoneBleModule::_onSettingsWrite(const String& input) {
         }
     }
 
-    _settingsChr->setValue(std::string(_buildSettingsString().c_str()));
+    _settingsChr->setValue(String(_buildSettingsString()));
 }
 
 void MicrophoneBleModule::_onSettingsRead() {
-    _settingsChr->setValue(std::string(_buildSettingsString().c_str()));
+    _settingsChr->setValue(String(_buildSettingsString()));
 }
 
 String MicrophoneBleModule::_buildSettingsString() const {

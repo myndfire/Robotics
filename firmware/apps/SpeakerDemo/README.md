@@ -23,6 +23,12 @@ Tone and sweep test for the **MAX98357A** I2S class-D amplifier. It plays
 
 ## Build and run
 
+Install PlatformIO once:
+
+```bash
+brew install platformio
+```
+
 ```bash
 cd firmware/apps/SpeakerDemo
 pio run

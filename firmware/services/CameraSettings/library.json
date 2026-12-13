@@ -1,0 +1,11 @@
+{
+    "name": "CameraSettings",
+    "version": "1.0.0",
+    "description": "The camera settings schema shared by ApiHTTP and ApiBLE: one CameraSettings value type, one set of keys, ranges and defaults, plus the JSON and text codecs and the params document both APIs publish. Keeping the schema here is what makes the HTTP and BLE camera APIs agree.",
+    "authors": [{ "name": "myndfire" }],
+    "frameworks": ["arduino"],
+    "platforms": ["espressif32"],
+    "dependencies": {
+        "bblanchon/ArduinoJson": "^7.0.0"
+    }
+}

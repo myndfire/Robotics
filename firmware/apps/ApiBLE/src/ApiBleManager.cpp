@@ -18,9 +18,11 @@ void ApiBleManager::begin() {
             if (_m->_disconnectCallback) _m->_disconnectCallback();
             s->getAdvertising()->start();
         }
-        void onMtuChanged(BLEServer* s, esp_ble_gatts_cb_param_t* param) override {
+        // The ESP32-S3 build uses NimBLE, whose callback carries the link
+        // descriptor and the MTU directly (Bluedroid passed a param struct).
+        void onMtuChanged(BLEServer* s, ble_gap_conn_desc* desc, uint16_t mtu) override {
             (void)s;
-            uint16_t mtu = param->mtu.mtu;
+            (void)desc;
             Serial.printf("BLE: negotiated MTU = %u\n", mtu);
             if (_m->_mtuCallback) _m->_mtuCallback(mtu);
         }

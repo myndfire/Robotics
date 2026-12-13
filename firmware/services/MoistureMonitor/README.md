@@ -44,9 +44,11 @@ lib_extra_dirs =
 
 MoistureMonitor monitor(1, 41, 42);  // sensorPin, SDA, SCL
 
+// Must outlive setup(): MoistureMonitor keeps a pointer to it.
+// It opens the "moisture" namespace itself during begin().
+StorageController storage;
+
 void setup() {
-    StorageController storage;
-    storage.begin("moisture");
     monitor.begin(storage);
 }
 ```

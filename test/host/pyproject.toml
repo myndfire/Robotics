@@ -2,7 +2,7 @@
 name = "robotics-host-tests"
 version = "1.0.0"
 description = "Host-side test scripts for ESP32-S3 firmware services"
-requires-python = ">=3.10"
+requires-python = ">=3.14"
 dependencies = [
     "embedded-system-services",
 ]

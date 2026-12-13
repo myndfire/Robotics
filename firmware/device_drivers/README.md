@@ -23,7 +23,7 @@ on top of them. A driver owns one piece of hardware and nothing else.
 ## How the libraries depend on each other
 
 ```
-CameraController ──── used by ──── ApiBLE (app), CameraWebServer (service)
+CameraController ──── used by ──── ApiBLE (app), ApiHTTP (app)
 
 MoistureSensorController ── depends on ──── StorageController
 
@@ -75,9 +75,8 @@ never flashed on their own.
 ## Testing
 
 There is no host-side unit-test framework for firmware. Compiling and running on
-real hardware is the test. Build commands are in
-[`AGENTS.md`](../../AGENTS.md#build); the hardware demos are the way to exercise
-a driver:
+real hardware is the test. Install PlatformIO once with
+`brew install platformio`; the hardware demos are the way to exercise a driver:
 
 ```bash
 cd firmware/apps/MicrophoneDemo && pio run --target upload --target monitor

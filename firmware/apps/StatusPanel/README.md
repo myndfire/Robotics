@@ -11,6 +11,12 @@ Integration test composing `StatusDashboard` and `LedRGBController` into a syste
 
 ## Setup
 
+Install PlatformIO once:
+
+```bash
+brew install platformio
+```
+
 ```bash
 cd firmware/apps/StatusPanel
 pio run --target upload

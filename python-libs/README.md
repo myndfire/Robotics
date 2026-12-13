@@ -1,13 +1,14 @@
 # embedded-system-services
 
-Host-side Python client library for ESP32-S3 embedded system firmware services. Provides a reusable async class for communicating with ESP32-S3 firmware over **BLE** (Bluetooth Low Energy).
+Host-side Python client library for ESP32-S3 embedded system firmware services. Provides reusable async classes for talking to the firmware over **BLE** (Bluetooth Low Energy) and over **HTTP** on the local network.
 
 ## Prerequisites
 
-- Python 3.10+
+- Python 3.14+
 - `uv` package manager
-- Bluetooth enabled on the host
-- An ESP32-S3 running the current ApiBLE firmware
+- Bluetooth enabled on the host (for `api_ble`)
+- Wi-Fi on the same network as the camera (for `api_http`)
+- An ESP32-S3 running the current ApiBLE or ApiHTTP firmware
 
 ## Install
 
@@ -35,6 +36,7 @@ uv sync
 | Module | Protocol | Firmware Service | What it controls |
 |---|---|---|---|
 | `api_ble` | BLE GATT | ApiBLE | Unified: HardwareControl + Camera + Microphone + Speaker + Config |
+| `api_http` | HTTP | ApiHTTP | Wi-Fi camera: stills, settings, identity, reboot and Wi-Fi reset |
 
 ## Usage
 
@@ -106,6 +108,54 @@ If the BLE link drops while a playback future is pending, that future fails with
 a disconnect error, but the ESP32 keeps playing. Reconnect and use
 `get_speaker_status()` / `wait_for_speaker()` to resynchronize.
 
+### Wi-Fi camera (`api_http`)
+
+```python
+import asyncio
+from embedded_system_services import ApiHttpClient
+
+async def main():
+    # expected_id makes an IP that now belongs to another camera an error
+    async with ApiHttpClient("192.168.1.42", expected_id="CAM-A1B2C3") as cam:
+        info = await cam.info()
+        print(info.id, info.ip, info.rssi)
+
+        jpeg = await cam.capture(flash=True)
+        open("photo.jpg", "wb").write(jpeg)
+
+        await cam.update_settings(quality=10, size="vga")
+        print(await cam.settings())
+
+        print(await cam.rename("GARAGE"))    # GARAGE-A1B2C3, reboot required
+        await cam.reboot()
+
+asyncio.run(main())
+```
+
+- `capture()` rejects a payload that is not a JPEG (no `FF D8` / `FF D9`).
+- `update_settings()` sends only the keys you pass.
+- Non-2xx replies, and a `X-Camera-Id` mismatch when `expected_id` is set, raise
+  `ApiHttpError(status, body)`.
+- The firmware answers one request at a time. Serialise requests to the same
+  camera; one host may still poll several cameras concurrently.
+
+#### Finding the camera's address
+
+The camera gets its address from the router (DHCP), so the client must be told
+it. Three places show the address:
+
+| Where to look | What you see |
+|---|---|
+| The serial log at boot | `Wi-Fi connected: 192.168.1.16` |
+| The router's DHCP client list | the entry named `cam-a1b2c3` |
+| `http://192.168.4.1/info` on the setup network | the `ip` field |
+
+The last one works at any site. Join `CAM-xxxxxx-Setup` (password `cam-xxxxxx`,
+the camera ID in lower case) and read the address over the camera's own network.
+
+The ID is a prefix, a hyphen, and the last three MAC address bytes, so it never
+changes. Only the prefix is user-editable, with `POST /config`.
+
 ## API Reference
 
 ### `ApiBleClient`
@@ -148,6 +198,33 @@ a disconnect error, but the ESP32 keeps playing. Reconnect and use
 | `get_config_schema()` | — | `str` | Read config schema |
 | `reset_config()` | — | `None` | Clear all config |
 
+### `ApiHttpClient`
+
+One client talks to one camera. `host` is an IP address; pass `expected_id` when
+the host keeps a roster, so a DHCP lease change that points the address at
+another camera becomes an error.
+
+| Method | Args | Returns | Description |
+|---|---|---|---|
+| `ApiHttpClient(host, ...)` | `port=80`, `expected_id=None`, `timeout=5.0`, `transport=None` | client | Create a client; use it as `async with` |
+| `info()` | — | `CameraInfo` | Read `/info`: id, address, RSSI, memory, current settings |
+| `capture(flash=False)` | `flash: bool` | `bytes` | Download one JPEG; rejects a payload that is not a JPEG |
+| `settings()` | — | `CameraSettings` | Read the nine camera settings |
+| `update_settings(**changes)` | any setting key | `CameraSettings` | Send only the keys you pass, then return the camera's full settings |
+| `rename(prefix)` | `prefix: str` | `str` | Change the name; the new id applies after the next reboot |
+| `reboot()` | — | `str` | Restart the board; returns `"rebooting"` |
+| `reset_wifi()` | — | `str` | Forget the saved Wi-Fi and restart |
+| `aclose()` | — | `None` | Close the connections; `async with` calls it for you |
+
+`CameraInfo` has `id`, `ip`, `ap_ip`, `mac`, `rssi`, `channel`, `ap_clients`,
+`uptime_ms`, `free_heap`, `psram_free`, `frame_size`, `quality` and `firmware`.
+`CameraSettings` has the nine keys in firmware order; its defaults match the
+firmware.
+
+Errors raise `ApiHttpError(status, body)`. That covers a non-2xx reply and a
+client-side check, such as `409` for an `expected_id` mismatch or `502` for a
+capture that is not a JPEG.
+
 ## BLE Protocol
 
 The wire protocol is defined in one place:
@@ -183,6 +260,24 @@ Both values persist in the firmware's NVS namespace `"cam"`, so they survive a
 reboot. See [PROTOCOL.md](../firmware/apps/ApiBLE/PROTOCOL.md#chunk-sizing) for
 the exact formula and the 20–510 byte clamp.
 
+## HTTP Protocol
+
+The wire contract is defined once in
+[`firmware/apps/ApiHTTP/API.md`](../firmware/apps/ApiHTTP/API.md): every route,
+field, range and error code. Do not copy it here.
+
+What this library adds on top of the raw contract:
+
+- **ID check** — every reply carries `X-Camera-Id`. With `expected_id` set, a
+  different camera raises `ApiHttpError(409, ...)`.
+- **Settings codec** — `CameraSettings` maps the JSON settings object to
+  attributes in firmware order, with the shared schema's defaults.
+- **Partial updates** — `update_settings()` sends only the keys you pass, so it
+  cannot reset the others.
+- **JPEG check** — `capture()` verifies the `FF D8` / `FF D9` markers.
+- **One request at a time** — the firmware serves one request per camera, so
+  serialise calls to the same address. Different cameras can run concurrently.
+
 ## Testing
 
 Unit tests use only the standard library:
@@ -192,7 +287,7 @@ cd python-libs
 uv run python -m unittest discover -s tests -v
 ```
 
-Hardware integration tests live in `../test/host/`:
+Hardware integration tests live in `../test/host/` for BLE:
 
 ```bash
 cd ../test/host
@@ -202,6 +297,16 @@ uv run python test_api_ble.py --record-ms 3000 --record mic.wav
 uv run python test_api_ble.py --speaker-volume 100 --play-wav mic.wav
 uv run python test_api_ble.py --gpio-state
 ```
+
+The HTTP camera is tested with shell scripts beside the app:
+
+```bash
+cd ../firmware/apps/ApiHTTP/test
+./run_all.sh http://<camera-ip>
+```
+
+See [`firmware/apps/ApiHTTP/test/README.md`](../firmware/apps/ApiHTTP/test/README.md)
+for the destructive opt-ins and exit codes.
 
 ## Troubleshooting
 
@@ -213,15 +318,21 @@ uv run python test_api_ble.py --gpio-state
 | Quiet mic recording | Confirm `gain_auto=1`; see [`HARDWARE.md`](../firmware/device_drivers/HARDWARE.md) |
 | Quiet speaker | Use 5 V VIN and a 4 Ω ≥3 W speaker; set volume 100 |
 | `pin_reserved` | GPIO 1/14/41/42/47/48 are audio pins; use GPIO 40 |
+| `ApiHttpError(409, ...)` | The address answered as a different camera. Look the address up again, or drop `expected_id` while testing |
+| `ApiHttpError(404, ...)` | Old firmware, or a typo in the path; compare with `firmware/apps/ApiHTTP/API.md` |
+| HTTP request times out | The camera is on another network, or the network isolates clients. Try the setup network at `192.168.4.1` |
 
 ## Dependencies
 
-- Python >= 3.10
+- Python >= 3.14
 - `bleak` >= 0.22 (BLE client, async)
+- `httpx` >= 0.27 (HTTP client for `api_http`, async)
 
 ## Related
 
 - [ApiBLE BLE protocol](../firmware/apps/ApiBLE/PROTOCOL.md) — the wire specification this client implements
+- [ApiHTTP API contract](../firmware/apps/ApiHTTP/API.md) — the HTTP wire specification
+- [ApiHTTP README](../firmware/apps/ApiHTTP/README.md) — camera setup, finding it again, endpoints
 - [Hardware guide](../firmware/device_drivers/HARDWARE.md) — pin map, wiring, power, audio troubleshooting
 - [ApiBLE README](../firmware/apps/ApiBLE/README.md) — firmware setup, tests, and Python examples
 - [camera_agent README](../camera_agent/README.md) — AI agent that uses this library

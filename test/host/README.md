@@ -4,12 +4,17 @@ Host-side integration tests that communicate with ESP32-S3 firmware over BLE.
 These are hardware tests, not unit tests. Python-library unit tests live in
 [`python-libs/tests`](../../python-libs/tests).
 
+Wi-Fi cameras are tested over HTTP instead, with shell scripts in
+[`firmware/apps/ApiHTTP/test`](../../firmware/apps/ApiHTTP/test/). Those live
+with the app so its documentation stays in one place; this folder stays
+BLE-only.
+
 ## Prerequisites
 
-- **Python 3.10+** with [uv](https://docs.astral.sh/uv/) package manager
+- **Python 3.14+** with [uv](https://docs.astral.sh/uv/) package manager
 - **ESP32-S3 hardware** with USB-C cable for flashing
 - **Bluetooth enabled** on your laptop (System Settings > Bluetooth > On)
-- **PlatformIO** installed once as a uv tool: `uv tool install platformio==6.1.19`
+- **PlatformIO** installed once: `brew install platformio`
 - Optional: **ffmpeg** for generating known-level WAV test files
 - Audio wiring from
   [HARDWARE.md](../../firmware/device_drivers/HARDWARE.md) for mic/speaker tests
@@ -20,10 +25,10 @@ Host-test commands run from this directory (`test/host`). Firmware commands run 
 
 If another component's virtualenv is active, run `deactivate` first.
 
-Install PlatformIO once (from the repo root):
+Install PlatformIO once:
 
 ```bash
-uv tool install platformio==6.1.19
+brew install platformio
 ```
 
 Flash ApiBLE (from the repo root):
@@ -176,7 +181,7 @@ Three firmware settings control transfer speed. They persist in the NVS namespac
 | Setting | Default | Range | Meaning |
 |---|---|---|---|
 | `ble_mtu` | 517 | 23–517 | Local ATT MTU cap, applied before advertising. Each host still negotiates its own. |
-| `chunk_size` | 0 (auto) | 0–510 | Bytes per notification. `0` sizes it from the MTU. |
+| `chunk_size` | 0 (auto) | 0–508 | Bytes per notification. `0` sizes it from the MTU. |
 | `chunk_delay_ms` | 8 | 0–1000 | Pause between notifications. Lower is faster but can drop chunks. |
 
 Try a large MTU with no inter-chunk delay:

@@ -30,8 +30,8 @@ Wiring, pin map and power details live in
 
 ## Prerequisites
 
-- [uv](https://docs.astral.sh/uv/) package manager
-- PlatformIO installed once: `uv tool install platformio==6.1.19`
+- [uv](https://docs.astral.sh/uv/) package manager (host tests)
+- PlatformIO installed once: `brew install platformio`
 - Python 3.10+ for host tests
 - Bluetooth enabled on the host
 - Optional: `ffmpeg` for generating test WAV files

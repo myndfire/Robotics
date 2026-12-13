@@ -9,8 +9,9 @@ that talks to it over Bluetooth.
 A complete stack for small robotics and sensor projects:
 
 - **Firmware (C++)**: hardware drivers, reusable services, and flashable apps.
-- **Python libraries**: a BLE client that lets a laptop talk to the firmware.
-- **Tests**: scripts that drive real hardware over Bluetooth.
+- **Python libraries**: BLE and HTTP clients that let a laptop talk to the
+  firmware.
+- **Tests**: scripts that drive real hardware over Bluetooth or Wi-Fi.
 - **AI agent**: natural-language control, using an LLM that calls the BLE client
   as a tool.
 
@@ -22,7 +23,6 @@ the firmware moves a pin or takes a photo.
 ```
 Robotics/
 ├── README.md
-├── AGENTS.md                  ← build commands, test commands, code style
 ├── firmware/
 │   ├── device_drivers/        ← one folder per piece of hardware
 │   │   ├── CameraController/    OV2640 camera
@@ -35,23 +35,25 @@ Robotics/
 │   │   ├── RelayController/     relays and solenoids
 │   │   ├── MoistureSensorController/ soil moisture sensor
 │   │   └── HARDWARE.md          pin map, wiring, power
-│   ├── services/              ← protocol libraries (BLE, HTTP, dashboard)
+│   ├── services/              ← reusable libraries (sensors, control, dashboard)
 │   └── apps/                  ← flashable programs
 │       ├── ApiBLE/              the main app: BLE camera + mic + speaker + GPIO
+│       ├── ApiHTTP/             Wi-Fi camera over HTTP: stills, settings, setup AP
 │       ├── MicrophoneDemo/      microphone level monitor
 │       ├── SpeakerDemo/         amplifier tone test
 │       └── ...
-├── python-libs/               ← host-side ApiBleClient
+├── python-libs/               ← host-side Python clients (ApiBleClient, ApiHttpClient)
 ├── test/host/                 ← hardware integration tests
 └── camera_agent/              ← LLM agent with camera and GPIO tools
 ```
 
 ## Prerequisites
 
-- **uv**: the Python package and tool manager (`brew install uv` on macOS)
-- **PlatformIO**: installed once with `uv tool install platformio==6.1.19`
-- **Python 3.10+** for the host tests
+- **uv**: the Python package and tool manager the host tests use (`brew install uv` on macOS)
+- **PlatformIO**: the firmware build tool (`brew install platformio`, step 1 below)
+- **Python 3.14+** for the host tests
 - **Bluetooth** enabled on the laptop
+- **Wi-Fi** on the laptop, for the ApiHTTP camera
 - An **ESP32-S3 board** and a **USB-C data cable** (not a charge-only cable)
 - Optional: **ffmpeg**, for generating test WAV files
 
@@ -66,8 +68,10 @@ in the folder you are in. If another virtualenv is active, run `deactivate` firs
 ```bash
 git clone https://github.com/myndfire/Robotics.git
 cd Robotics
-uv tool install platformio==6.1.19
+brew install platformio
 ```
+
+Success: `pio --version` prints `6.2.0` or newer.
 
 **2. Flash the main app**
 
@@ -103,9 +107,9 @@ uv run python -m camera_agent.main
 | Tier | Language | Location | Runs on | What it does |
 |---|---|---|---|---|
 | **Device drivers** | C++ | `firmware/device_drivers/` | Linked into an app | Hardware abstraction: camera, mic, speaker, GPIO, LED, storage, display |
-| **Services** | C++ | `firmware/services/` | Linked into an app | Reusable protocols: BLE, HTTP, serial, dashboards |
+| **Services** | C++ | `firmware/services/` | Linked into an app | Reusable libraries: sensor monitoring, timed control, dashboards |
 | **Apps** | C++ | `firmware/apps/` | ESP32-S3 | Complete flashable programs |
-| **Host library** | Python | `python-libs/` | Laptop | BLE client for the firmware |
+| **Host library** | Python | `python-libs/` | Laptop | BLE and HTTP clients for the firmware |
 | **Host tests** | Python | `test/host/` | Laptop | Integration tests against real hardware |
 | **AI agent** | Python | `camera_agent/` | Laptop | LLM control in natural language |
 
@@ -115,6 +119,10 @@ compiled into an app at build time; you never flash them on their own.
 `ApiBLE` is self-contained: its HardwareControl, Camera, Microphone, Speaker and
 Config modules live in `firmware/apps/ApiBLE/src`, and it links nothing from
 `firmware/services/`. It is the reference for how the pieces fit together.
+`ApiHTTP` follows the same pattern for the Wi-Fi camera, with all of its
+documentation inside its own folder. It keeps a permanent setup network and
+reports its address over HTTP, so a camera installed at a site you do not
+control needs no remembered address.
 
 ## Hardware
 
@@ -140,13 +148,16 @@ TF card is unused.
 | [`firmware/device_drivers/HARDWARE.md`](firmware/device_drivers/HARDWARE.md) | Pin map, wiring, power, reserved pins, audio troubleshooting |
 | [`firmware/apps/ApiBLE/PROTOCOL.md`](firmware/apps/ApiBLE/PROTOCOL.md) | The BLE wire protocol, in full |
 | [`firmware/apps/ApiBLE/README.md`](firmware/apps/ApiBLE/README.md) | Building, flashing and testing the main app |
-| [`firmware/apps/README.md`](firmware/apps/README.md) | Every app, and which services it uses |
+| [`firmware/apps/ApiHTTP/README.md`](firmware/apps/ApiHTTP/README.md) | The Wi-Fi camera: build, flash, Wi-Fi setup, finding it again, endpoints |
+| [`firmware/apps/ApiHTTP/API.md`](firmware/apps/ApiHTTP/API.md) | The HTTP API contract, reaching the camera, settings and error codes |
+| [`firmware/apps/ApiHTTP/DESIGN.md`](firmware/apps/ApiHTTP/DESIGN.md) | How the ApiHTTP firmware is built internally |
+| [`firmware/apps/ApiHTTP/test/README.md`](firmware/apps/ApiHTTP/test/README.md) | The HTTP hardware test scripts and their options |
+| [`firmware/apps/README.md`](firmware/apps/README.md) | Flash ApiHTTP from zero: a guided walkthrough |
 | [`firmware/services/README.md`](firmware/services/README.md) | Reusable service libraries |
 | [`firmware/device_drivers/README.md`](firmware/device_drivers/README.md) | Hardware driver libraries |
-| [`python-libs/README.md`](python-libs/README.md) | The Python client: install, async usage, API reference |
-| [`test/host/README.md`](test/host/README.md) | Integration tests for every service |
+| [`python-libs/README.md`](python-libs/README.md) | The Python clients: install, async usage, API reference |
+| [`test/host/README.md`](test/host/README.md) | Integration tests for the BLE apps |
 | [`camera_agent/README.md`](camera_agent/README.md) | The AI agent: setup, tools, troubleshooting |
-| [`AGENTS.md`](AGENTS.md) | Build commands, test commands, code style, doc rules |
 
 ## Using this repository elsewhere
 

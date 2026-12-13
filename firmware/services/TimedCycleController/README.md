@@ -44,8 +44,11 @@ lib_extra_dirs =
 
 TimedCycleController controller(4, 41, 42);  // relayPin, SDA, SCL
 
+// Must outlive setup(): TimedCycleController keeps a pointer to it.
+// It opens the "timedcycle" namespace itself when loading or saving.
+StorageController storage;
+
 void setup() {
-    StorageController storage;
     controller.begin(storage);
 }
 ```

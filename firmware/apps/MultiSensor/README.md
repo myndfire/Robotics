@@ -11,6 +11,12 @@ Integration test composing 3 `AdcController` instances with `DisplayController` 
 
 ## Setup
 
+Install PlatformIO once:
+
+```bash
+brew install platformio
+```
+
 ```bash
 cd firmware/apps/MultiSensor
 pio run --target upload

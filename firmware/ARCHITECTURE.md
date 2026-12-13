@@ -10,6 +10,7 @@ For setup, wiring, and tests, see
 [`apps/ApiBLE/README.md`](apps/ApiBLE/README.md),
 [`apps/ApiBLE/PROTOCOL.md`](apps/ApiBLE/PROTOCOL.md), and
 [`device_drivers/HARDWARE.md`](device_drivers/HARDWARE.md).
+The HTTP sibling has its own design: [`apps/ApiHTTP/DESIGN.md`](apps/ApiHTTP/DESIGN.md).
 
 ## Contents
 
@@ -62,7 +63,6 @@ flowchart TB
         end
 
         subgraph Services["Service libraries — optional"]
-            CWS["CameraWebServer"]
             MM["MoistureMonitor"]
             TCC["TimedCycleController"]
             SD["StatusDashboard"]
@@ -108,7 +108,16 @@ lib_extra_dirs =
     ../../device_drivers
 ```
 
-`ApiBLE` is intentionally narrower — it links device drivers only:
+Both also use the shared settings schema in `services/CameraSettings`, which
+keeps the HTTP and BLE camera APIs identical:
+
+```ini
+lib_extra_dirs =
+    ../../device_drivers
+    ../../services
+```
+
+`ApiBLE` and `ApiHTTP` are otherwise narrow — they link device drivers only:
 
 ```ini
 lib_extra_dirs = ../../device_drivers
@@ -119,7 +128,7 @@ lib_extra_dirs = ../../device_drivers
 | App | Services used | Drivers of note |
 |---|---|---|
 | `ApiBLE` | none (app-local BLE modules) | `CameraController`, `MicrophoneController`, `SpeakerController`, `StorageController` |
-| `CameraWebServerDemo` | `CameraWebServer` | `CameraController` |
+| `ApiHTTP` | none (app-local HTTP modules) | `CameraController`, `StorageController` |
 | `MoistureMonitorDemo` | `MoistureMonitor` | `MoistureSensorController`, `DisplayController`, `StorageController` |
 | `TimedCycleControllerDemo` | `TimedCycleController` | `RelayController`, `DisplayController`, `StorageController` |
 | `StatusDashboardDemo` | `StatusDashboard` | `DisplayController` |
@@ -133,7 +142,7 @@ lib_extra_dirs = ../../device_drivers
 flowchart LR
     subgraph AppLayer["Apps"]
         API["ApiBLE"]
-        CWD["CameraWebServerDemo"]
+        HTTPAPP["ApiHTTP"]
         MMD["MoistureMonitorDemo"]
         TCD["TimedCycleControllerDemo"]
         SDD["StatusDashboardDemo"]
@@ -145,7 +154,6 @@ flowchart LR
     end
 
     subgraph SvcLayer["Services"]
-        CWS["CameraWebServer"]
         MM["MoistureMonitor"]
         TCC["TimedCycleController"]
         SD["StatusDashboard"]
@@ -167,8 +175,8 @@ flowchart LR
 
     API --> CAM
     API --> STO
-    CWD --> CWS
-    CWS --> CAM
+    HTTPAPP --> CAM
+    HTTPAPP --> STO
     MMD --> MM
     TCD --> TCC
     SDD --> SD
@@ -195,12 +203,13 @@ flowchart LR
 
 External libraries are resolved by PlatformIO from each library's
 `library.json` and from app-level `lib_deps`; they are not vendored in this
-repository.
+repository. ApiHTTP adds `WiFiManager` through `lib_deps`.
 
 ## Execution model
 
 - **Runtime:** Arduino-ESP32 framework on the ESP32-S3, with FreeRTOS tasks and
-  the Bluedroid BLE stack (`BLEDevice` / `BLEServer`).
+  the `BLEDevice` / `BLEServer` API. Arduino core 3.x implements that API on
+  NimBLE; core 2.x used Bluedroid. ApiBLE compiles against both.
 - **Entry points:** `setup()` initializes hardware and services; `loop()` runs
   continuously and, in ApiBLE, polls the USB-CDC serial CLI.
 - **Libraries:** service and driver code is statically linked into the app
@@ -208,7 +217,7 @@ repository.
 - **Persistence:** NVS partitions are accessed through `StorageController`,
   which wraps `Preferences`.
 - **Transport:** ApiBLE uses BLE for network I/O and also exposes a USB-CDC
-  serial CLI. Other apps use WiFi (`CameraWebServer`, `StatusDashboard`) or pure
+  serial CLI. Other apps use WiFi (`ApiHTTP`, `StatusDashboard`) or pure
   local I/O (OLED/relay/sensor demos).
 
 ## ApiBLE reference application
@@ -473,11 +482,29 @@ Chunk sizing:
 
 - `chunk_size=0` (default) auto-sizes to `mtu - 3 - 4`, using the negotiated MTU
   when known and the local `ble_mtu` cap before negotiation. The `- 4` reserves
-  the 4-byte size header on the first notification.
-- A fixed `chunk_size` is clamped to `20..510` bytes.
+  the 4-byte size header on the first notification, and the result stops at 508
+  because `BLECharacteristic::setValue()` rejects more than 512 bytes on Arduino
+  core 3.x.
+- A fixed `chunk_size` is clamped to `20..508` bytes.
 - `chunk_delay_ms` inserts a delay between notifications; lower values raise
   throughput but can drop chunks on weak links.
 - `ble_mtu` caps the local ATT MTU (`23..517`) and is applied before advertising.
+
+Frame size changes:
+
+- A CA02 write of `size` cannot resize in place. `setFrameSize()` deinitialises
+  the camera and reallocates its frame buffers, and those buffers belong to the
+  capture loop. The write stores the new size in `_frameSize` and posts it to a
+  depth-1 `_resizeQueue` with `xQueueOverwrite`, so the latest request wins.
+- `cam_task` drains that queue between captures: it returns the queued frame and
+  the retained previous frame to the driver, resets the frame queue, calls
+  `setFrameSize()`, and re-applies every sensor setting because a re-init resets
+  the registers.
+- A snapshot that lands during a resize waits up to
+  `FRAME_READY_TIMEOUT_MS` (2000 ms) for a fresh frame instead of failing.
+- `size` is persisted by name in the `size_name` key, not as the enum number,
+  because those numbers follow the esp32-camera enum and changed in Arduino
+  core 3.x.
 
 ## Microphone pipeline
 
@@ -788,8 +815,11 @@ Adding a service library:
 Adding a flashable app:
 
 1. Create `firmware/apps/<Name>/` with `platformio.ini` and `src/main.cpp`.
-2. Declare `lib_extra_dirs` for the services and drivers it needs.
-3. Implement `setup()` / `loop()` and document the board in the app README.
+2. Pin the same pioarduino platform as the other apps,
+   `.../releases/download/55.03.313/platform-espressif32.zip`. Older `55.03.x`
+   releases reject the Python 3.14+ that Homebrew's PlatformIO runs on.
+3. Declare `lib_extra_dirs` for the services and drivers it needs.
+4. Implement `setup()` / `loop()` and document the board in the app README.
 
 ## Source map
 

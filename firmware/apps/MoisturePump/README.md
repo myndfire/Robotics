@@ -11,6 +11,12 @@ Integration test composing `MoistureMonitor` and `TimedCycleController` into a c
 
 ## Setup
 
+Install PlatformIO once:
+
+```bash
+brew install platformio
+```
+
 ```bash
 cd firmware/apps/MoisturePump
 pio run --target upload

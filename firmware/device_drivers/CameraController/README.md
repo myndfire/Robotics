@@ -63,7 +63,7 @@ No external dependencies — `esp_camera` is bundled with the `arduino-esp32` fr
 
 | Option | Type | Range | Default | Description |
 |---|---|---|---|---|
-| `setFrameSize(size)` | `FrameSize` enum | 18 values: `SIZE_96X96` (0), `QQVGA` (1), `QCIF` (3), `HQVGA` (4), `SIZE_240X240` (5), `QVGA` (6), `CIF` (8), `HVGA` (9), `VGA` (10), `SVGA` (11), `XGA` (12), `HD` (13), `SXGA` (14), `UXGA` (15), `FHD` (16), `QXGA` (19), `QHD` (20), `WQXGA` (21), `QSXGA` (23) | `QVGA` (320×240) | Image dimensions. Larger frames use more PSRAM and take longer to capture. **Changing size triggers DMA pool reallocation** — a blocking operation taking ~50–200ms during which no capture is possible. Enum values are not contiguous (match esp_camera sensor.h IDs). |
+| `setFrameSize(size)` | `FrameSize` enum | `SIZE_96X96`, `QQVGA`, `QCIF`, `HQVGA`, `SIZE_240X240`, `QVGA` (320×240), `CIF`, `HVGA`, `VGA`, `SVGA`, `XGA`, `HD`, `SXGA`, `UXGA`, `FHD`, `P_HD`, `P_3MP`, `QXGA`, `QHD`, `WQXGA`, `P_FHD`, `QSXGA` | `QVGA` (320×240) | Image dimensions. Larger frames use more PSRAM and take longer to capture. **Changing size triggers DMA pool reallocation** — a blocking operation taking ~50–200ms during which no capture is possible. Each name is bound to the matching `FRAMESIZE_*` constant from `sensor.h`, so the numeric values follow the framework; they are not contiguous, and Arduino core 3.x inserted two sizes that core 2.x lacked. Never store or compare the raw number across cores. |
 
 ### JPEG Quality
 

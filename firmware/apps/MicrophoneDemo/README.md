@@ -19,6 +19,12 @@ connected. See [HARDWARE.md](../../device_drivers/HARDWARE.md) for the full pin 
 
 ## Build and run
 
+Install PlatformIO once:
+
+```bash
+brew install platformio
+```
+
 ```bash
 cd firmware/apps/MicrophoneDemo
 pio run

@@ -84,8 +84,7 @@ MoistureSensorController sensor(1);  // AO pin on GPIO 1
 
 void setup() {
     Serial.begin(921600);
-    store.begin("moisture");   // NVS namespace for calibration data
-    sensor.begin(store);       // Loads calibration from NVS (or uses defaults)
+    sensor.begin(store);       // Opens "moisture" and loads calibration (or defaults)
 }
 
 void loop() {

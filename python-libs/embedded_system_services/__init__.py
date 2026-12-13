@@ -1,7 +1,8 @@
 """Host-side Python client library for ESP32-S3 embedded system services.
 
-Subpackage:
-    api_ble  — Unified BLE client for ApiBLE firmware (HardwareControl + Camera + Microphone + Speaker + Config)
+Subpackages:
+    api_ble   — BLE client for ApiBLE firmware (HardwareControl + Camera + Microphone + Speaker + Config)
+    api_http  — HTTP client for ApiHTTP camera firmware (stills, settings, identity, admin)
 """
 
 from embedded_system_services.api_ble import (
@@ -10,5 +11,20 @@ from embedded_system_services.api_ble import (
     CommandResult,
     GpioController,
 )
+from embedded_system_services.api_http import (
+    ApiHttpClient,
+    ApiHttpError,
+    CameraInfo,
+    CameraSettings,
+)
 
-__all__ = ["ApiBleClient", "Capabilities", "CommandResult", "GpioController"]
+__all__ = [
+    "ApiBleClient",
+    "ApiHttpClient",
+    "ApiHttpError",
+    "CameraInfo",
+    "CameraSettings",
+    "Capabilities",
+    "CommandResult",
+    "GpioController",
+]

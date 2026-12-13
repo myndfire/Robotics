@@ -24,9 +24,11 @@
  *   StorageController store;
  *
  *   void setup() {
- *     store.begin("config");                     // bind namespace
+ *     if (!store.begin("config")) {              // bind namespace
+ *         Serial.println("NVS unavailable");     // every call is now a no-op
+ *     }
  *
- *     store.put<int>("brightness", 75);          // Create
+ *     store.put<int>("brightness", 75);          // Create; false = not stored
  *     int b = store.get<int>("brightness", 50);  // Read (returns 75)
  *
  *     store.put<int>("brightness", 100);         // Update
@@ -71,8 +73,14 @@ public:
      *
      * NVS namespace names are not hierarchical — "moisture" and
      * "moisture_cal" are separate, independent namespaces.
+     *
+     * Returns true only when NVS actually opened the namespace.  Returns
+     * false for a null namespace, an empty namespace, a namespace longer
+     * than 15 characters, or when Preferences::begin() fails.  On false
+     * the controller stays closed and every operation becomes a no-op, so
+     * isOpen() is the single proof that storage works.
      */
-    void begin(const char* ns);
+    bool begin(const char* ns);
 
     /*
      * Close the current namespace.
@@ -92,10 +100,14 @@ public:
      * key   — key name, 1–15 characters.
      * value — value to store.
      *
-     * No-op if end() has been called or no namespace is open.
+     * Returns true only when NVS accepted the write.  Returns false when
+     * the namespace is not open, the key is null or empty, the key is
+     * longer than 15 characters, or the NVS partition is full.  A false
+     * return means the value was NOT persisted — retrying or reporting
+     * the failure is the caller's decision.
      */
     template<typename T>
-    void put(const char* key, T value);
+    bool put(const char* key, T value);
 
     /*
      * Read a key from the namespace.
@@ -194,8 +206,10 @@ private:
 
 // ── Type specialisations (inline) ────────────────────────────────────────
 
-template<> inline void StorageController::put<int>(const char* key, int value) {
-    if (_open) _prefs.putInt(key, value);
+template<> inline bool StorageController::put<int>(const char* key, int value) {
+    if (!_open || !key || !*key) return false;
+    // Preferences returns the number of bytes written (4), or 0 on failure.
+    return _prefs.putInt(key, value) == sizeof(int32_t);
 }
 
 template<> inline int StorageController::get<int>(const char* key, int defaultVal) {
@@ -203,8 +217,10 @@ template<> inline int StorageController::get<int>(const char* key, int defaultVa
     return _prefs.getInt(key, defaultVal);
 }
 
-template<> inline void StorageController::put<float>(const char* key, float value) {
-    if (_open) _prefs.putFloat(key, value);
+template<> inline bool StorageController::put<float>(const char* key, float value) {
+    if (!_open || !key || !*key) return false;
+    // Preferences returns the number of bytes written (4), or 0 on failure.
+    return _prefs.putFloat(key, value) == sizeof(float_t);
 }
 
 template<> inline float StorageController::get<float>(const char* key, float defaultVal) {
@@ -212,8 +228,10 @@ template<> inline float StorageController::get<float>(const char* key, float def
     return _prefs.getFloat(key, defaultVal);
 }
 
-template<> inline void StorageController::put<unsigned long>(const char* key, unsigned long value) {
-    if (_open) _prefs.putULong(key, value);
+template<> inline bool StorageController::put<unsigned long>(const char* key, unsigned long value) {
+    if (!_open || !key || !*key) return false;
+    // Preferences returns the number of bytes written (4), or 0 on failure.
+    return _prefs.putULong(key, value) == sizeof(unsigned long);
 }
 
 template<> inline unsigned long StorageController::get<unsigned long>(const char* key, unsigned long defaultVal) {
@@ -221,8 +239,9 @@ template<> inline unsigned long StorageController::get<unsigned long>(const char
     return _prefs.getULong(key, defaultVal);
 }
 
-template<> inline void StorageController::put<bool>(const char* key, bool value) {
-    if (_open) _prefs.putBool(key, value);
+template<> inline bool StorageController::put<bool>(const char* key, bool value) {
+    if (!_open || !key || !*key) return false;
+    return _prefs.putBool(key, value) == 1;
 }
 
 template<> inline bool StorageController::get<bool>(const char* key, bool defaultVal) {
@@ -230,8 +249,12 @@ template<> inline bool StorageController::get<bool>(const char* key, bool defaul
     return _prefs.getBool(key, defaultVal);
 }
 
-template<> inline void StorageController::put<String>(const char* key, String value) {
-    if (_open) _prefs.putString(key, value);
+template<> inline bool StorageController::put<String>(const char* key, String value) {
+    if (!_open || !key || !*key) return false;
+    // Preferences returns the string length, or 0 on failure. An empty value
+    // also writes 0 bytes, so confirm the key exists instead.
+    const size_t written = _prefs.putString(key, value);
+    return written == value.length() && (value.length() > 0 || _prefs.isKey(key));
 }
 
 template<> inline String StorageController::get<String>(const char* key, String defaultVal) {

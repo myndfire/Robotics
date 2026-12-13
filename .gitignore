@@ -220,6 +220,10 @@ __marimo__/
 # PlatformIO build artifacts
 .pio/
 
+# ESP-IDF component manifest the pioarduino builder regenerates in src/
+firmware/apps/*/src/idf_component.yml
+firmware/apps/*/src/idf_component.yml.orig
+
 # Project virtual environment (uv)
 .venv/
 

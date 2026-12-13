@@ -94,32 +94,34 @@ public:
     };
 
     // ── Frame size enum ─────────────────────────────────────────
-    // Values match the esp_camera framesize_t enum IDs from sensor.h.
-    // These are sequential C enum values — do NOT reorder.
+    // Bound to the esp_camera framesize_t values from sensor.h instead of
+    // copying the numbers: esp32-camera inserted FRAMESIZE_128X128 and
+    // FRAMESIZE_320X320 in Arduino core 3.x, which shifted every value above
+    // QQVGA by two. Deriving the values keeps the names correct on both cores.
     enum FrameSize : uint8_t {
-        SIZE_96X96   = 0,       // 96×96
-        QQVGA        = 1,       // 160×120
-        QCIF         = 2,       // 176×144
-        HQVGA        = 3,       // 240×176
-        SIZE_240X240 = 4,       // 240×240
-        QVGA         = 5,       // 320×240  (default)
-        CIF          = 6,       // 400×296
-        HVGA         = 7,       // 480×320
-        VGA          = 8,       // 640×480
-        SVGA         = 9,       // 800×600
-        XGA          = 10,      // 1024×768
-        HD           = 11,      // 1280×720
-        SXGA         = 12,      // 1280×1024
-        UXGA         = 13,      // 1600×1200
-        FHD          = 14,      // 1920×1080
-        P_HD         = 15,      // 720×1280 (portrait)
-        P_3MP        = 16,      // 864×1536
-        QXGA         = 17,      // 2048×1536  (3 MP)
-        QHD          = 18,      // 2560×1440
-        WQXGA        = 19,      // 2560×1600
-        P_FHD        = 20,      // 1080×1920 (portrait)
-        QSXGA        = 21,      // 2560×2048  (5 MP)
-        INVALID      = 22,      // invalid / end
+        SIZE_96X96   = FRAMESIZE_96X96,     // 96×96
+        QQVGA        = FRAMESIZE_QQVGA,     // 160×120
+        QCIF         = FRAMESIZE_QCIF,      // 176×144
+        HQVGA        = FRAMESIZE_HQVGA,     // 240×176
+        SIZE_240X240 = FRAMESIZE_240X240,   // 240×240
+        QVGA         = FRAMESIZE_QVGA,      // 320×240  (default)
+        CIF          = FRAMESIZE_CIF,       // 400×296
+        HVGA         = FRAMESIZE_HVGA,      // 480×320
+        VGA          = FRAMESIZE_VGA,       // 640×480
+        SVGA         = FRAMESIZE_SVGA,      // 800×600
+        XGA          = FRAMESIZE_XGA,       // 1024×768
+        HD           = FRAMESIZE_HD,        // 1280×720
+        SXGA         = FRAMESIZE_SXGA,      // 1280×1024
+        UXGA         = FRAMESIZE_UXGA,      // 1600×1200
+        FHD          = FRAMESIZE_FHD,       // 1920×1080
+        P_HD         = FRAMESIZE_P_HD,      // 720×1280 (portrait)
+        P_3MP        = FRAMESIZE_P_3MP,     // 864×1536
+        QXGA         = FRAMESIZE_QXGA,      // 2048×1536  (3 MP)
+        QHD          = FRAMESIZE_QHD,       // 2560×1440
+        WQXGA        = FRAMESIZE_WQXGA,     // 2560×1600
+        P_FHD        = FRAMESIZE_P_FHD,     // 1080×1920 (portrait)
+        QSXGA        = FRAMESIZE_QSXGA,     // 2560×1920  (5 MP)
+        INVALID      = FRAMESIZE_INVALID,   // invalid / end
     };
 
     // ── White balance mode (sensor IC register) ─────────────────
