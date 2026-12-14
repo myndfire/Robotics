@@ -18,6 +18,7 @@ from embedded_system_services.api_http import (
     ApiHttpClient,
     ApiHttpError,
     CameraSettings,
+    CommandResult,
 )
 
 CAMERA_ID = "CAM-A1B2C3"
@@ -79,6 +80,10 @@ class FakeCameraHandler(BaseHTTPRequestHandler):
             self._send(200, {"settings": self.settings})
         elif path == "/camera/params":
             self._send(200, {"params": PARAMS})
+        elif path == "/gpio/state":
+            self._send(200, {"id": 1, "ok": True, "pins": [{"pin": 40, "value": 0, "mode": "out"}]})
+        elif path == "/gpio/capabilities":
+            self._send(200, {"protocol": 1, "firmware": "1.0.0", "ops": ["gpio.set"]})
         else:
             self._send(404, {"error": "not_found"})
 
@@ -112,6 +117,17 @@ class FakeCameraHandler(BaseHTTPRequestHandler):
                 "applied": False,
                 "reboot_required": True,
             })
+        elif path == "/gpio/command":
+            op = payload.get("op")
+            if payload.get("pin") == 3:
+                self._send(200, {"id": payload.get("id"), "ok": False, "error": "pin_reserved"})
+            elif op == "gpio.get":
+                self._send(200, {"id": payload.get("id"), "ok": True, "value": 1})
+            elif op == "gpio.state":
+                self._send(200, {"id": payload.get("id"), "ok": True,
+                                 "pins": [{"pin": 40, "value": 0, "mode": "out"}]})
+            else:
+                self._send(200, {"id": payload.get("id"), "ok": True})
         elif path == "/reboot":
             self._send(200, {"status": "rebooting"})
         elif path == "/wifi/reset":
@@ -253,6 +269,50 @@ class ApiHttpClientTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(reply["applied"])
         self.assertTrue(reply["reboot_required"])
         self.assertEqual(reply["factory_settings"]["quality"], 20)
+
+    async def test_gpio_set_and_get(self):
+        with FakeCamera() as camera:
+            async with self.client(camera) as client:
+                set_result = await client.gpio.set(40, 1)
+                get_result = await client.gpio.get(40)
+        self.assertTrue(set_result.ok)
+        self.assertEqual(get_result.value, 1)
+        posts = [r for r in FakeCameraHandler.requests if r[0] == "POST"]
+        self.assertEqual(posts[0][1], "/gpio/command")
+        self.assertIn('"op":"gpio.set"', posts[0][2])
+
+    async def test_gpio_reserved_pin_is_reported(self):
+        with FakeCamera() as camera:
+            async with self.client(camera) as client:
+                result = await client.gpio.set(3, 1)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error, "pin_reserved")
+
+    async def test_gpio_set_timed_uses_milliseconds(self):
+        with FakeCamera() as camera:
+            async with self.client(camera) as client:
+                await client.gpio.set_timed(40, 1, 1.5, 0)
+        body = [r for r in FakeCameraHandler.requests if r[0] == "POST"][0][2]
+        self.assertIn('"duration_ms":1500', body)
+
+    async def test_gpio_set_timed_rejects_bad_duration(self):
+        with FakeCamera() as camera:
+            async with self.client(camera) as client:
+                result = await client.gpio.set_timed(40, 1, 0, 0)
+        self.assertFalse(result.ok)
+
+    async def test_gpio_state_returns_pins(self):
+        with FakeCamera() as camera:
+            async with self.client(camera) as client:
+                result = await client.gpio.state()
+        self.assertTrue(result.ok)
+        self.assertEqual(result.raw["pins"][0]["pin"], 40)
+
+    async def test_gpio_capabilities(self):
+        with FakeCamera() as camera:
+            async with self.client(camera) as client:
+                caps = await client.gpio.capabilities()
+        self.assertEqual(caps["protocol"], 1)
 
     async def test_reboot_and_reset_return_status(self):
         with FakeCamera() as camera:

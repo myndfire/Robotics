@@ -83,7 +83,7 @@ is an example address, not your camera.
 ./run_all.sh
 ```
 
-Success: `10 scripts passed, 0 failed, 3 skipped`. The skipped scripts are the
+Success: `11 scripts passed, 0 failed, 3 skipped`. The skipped scripts are the
 destructive ones you opt into in step 6. The run ends with `90-factory-settings.sh`, so
 the camera is back on factory settings when it finishes.
 
@@ -160,6 +160,7 @@ failure reads like a sentence instead of a stack trace.
 | `50-settings-errors.sh` | `unknown_key`, `bad_value`, `bad_request`, and atomicity | no |
 | `60-identity.sh` | `/config`, prefix rules, upper-casing, reboot flag | renames, then restores |
 | `70-admin.sh` | `POST /reboot`, recovery, uptime reset, `POST /wifi/reset` | **reboots the board** |
+| `75-gpio.sh` | GPIO capabilities, state, validation, camera-pin reservation, set/get/timed on a free pin | drives one free pin |
 | `80-errors.sh` | 404 for unknown paths, wrong methods and deep paths | no |
 | `90-factory-settings.sh` | Every setting back to its factory value, and the params schema advertises the same values | **sets all settings** |
 

@@ -30,6 +30,8 @@
 #include "core/WifiStation/WifiStation.h"
 #include "http/HttpApi/HttpApi.h"
 #include <CameraSettingsStore.h>
+#include <GpioController.h>
+#include <GpioScheduler.h>
 #include "persistence/DeviceIdentityStore/DeviceIdentityStore.h"
 
 namespace app = esp32_firmware_apps_apihttp;
@@ -63,6 +65,8 @@ static void waitForStationMac() {
     Serial.println("WARNING: the station MAC never became readable");
 }
 
+GpioScheduler            gpioScheduler;
+GpioController           gpio;
 app::DeviceIdentityStore identityStore;
 app::DeviceIdentity      identity;
 app::WifiStation         wifi;
@@ -71,7 +75,8 @@ app::CameraService       camera;
 // in firmware/services/CameraSettings and are not in the app namespace.
 CameraSettingsStore      cameraStore;
 app::SystemService       sysService(wifi);
-app::HttpApi             http(identity, wifi, camera, cameraStore, identityStore, sysService);
+app::HttpApi             http(identity, wifi, camera, cameraStore, identityStore,
+                              sysService, gpio);
 
 void setup() {                       // global: Arduino looks for ::setup
     Serial.begin(SERIAL_BAUD);
@@ -98,6 +103,22 @@ void setup() {                       // global: Arduino looks for ::setup
 
     if (!cameraStore.begin()) {
         Serial.println("WARNING: camera settings NVS unavailable; using defaults");
+    }
+
+    // GPIO: reserve every camera line before the GPIO store loads, so a stored
+    // mode can never reconfigure a pin the sensor is using.
+    if (!gpioScheduler.begin()) {
+        Serial.println("WARNING: GPIO timer pool failed; timed sets will not work");
+    }
+    {
+        int pins[20];
+        const uint8_t count = camera.presetPins(pins, 20);
+        for (uint8_t i = 0; i < count; ++i) {
+            gpio.reservePin(static_cast<uint8_t>(pins[i]));
+        }
+    }
+    if (!gpio.begin(&gpioScheduler)) {
+        Serial.println("WARNING: GPIO controller failed; /gpio will answer errors");
     }
 
     if (!sysService.begin()) {

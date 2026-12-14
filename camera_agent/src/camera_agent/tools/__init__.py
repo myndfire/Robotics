@@ -3,6 +3,9 @@
 Each submodule owns a single tool concern:
 
     capture   → BLE camera snapshots (``take_picture`` / ``take_pictures`` / ``take_picture_with_flash``)
+    capture_http → the same three tools over Wi-Fi (``*_http``)
+    gpio_http → GPIO over Wi-Fi (``configure_pin_http`` / ``set_pin_http`` / ...)
+    settings_http → camera settings over Wi-Fi (read, change, factory reset, flash hold)
     describe  → Vision model description (``describe_picture``)
     gpio      → GPIO control (``configure_pin`` / ``set_pin`` / ``read_pin`` /
                 ``set_pin_timed`` / ``set_device`` / ``set_device_timed``)
@@ -38,6 +41,12 @@ from camera_agent.tools.gpio import (
     set_pin,
     set_pin_timed,
 )
+from camera_agent.tools.settings_http import (
+    get_camera_settings_http,
+    reset_camera_settings_http,
+    set_camera_settings_http,
+    set_flash_http,
+)
 from camera_agent.tools._debug import log_tool_call
 
 __all__ = [
@@ -51,5 +60,9 @@ __all__ = [
     "set_pin_timed",
     "set_device",
     "set_device_timed",
+    "get_camera_settings_http",
+    "set_camera_settings_http",
+    "reset_camera_settings_http",
+    "set_flash_http",
     "log_tool_call",
 ]

@@ -132,6 +132,11 @@ public:
     /* Current sensor settings, read back from the driver. */
     CameraSettings settings();
 
+    /* Pins the camera preset owns, so GPIO can reserve them. */
+    uint8_t presetPins(int* out, uint8_t maxCount) const {
+        return _camera.presetPins(out, maxCount);
+    }
+
     /* True when the camera initialised successfully. */
     bool isReady() const { return _ready; }
 

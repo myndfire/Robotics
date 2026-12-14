@@ -1,16 +1,16 @@
-#include "HardwareScheduler.h"
+#include "GpioScheduler.h"
 
-bool HardwareScheduler::begin() {
+bool GpioScheduler::begin() {
     _mutex = xSemaphoreCreateMutex();
     if (!_mutex) {
-        Serial.println("HardwareScheduler: mutex creation failed");
+        Serial.println("GpioScheduler: mutex creation failed");
         return false;
     }
 
     bool ok = true;
     for (uint8_t i = 0; i < MAX_TIMERS; i++) {
         esp_timer_create_args_t args{};
-        args.callback = &HardwareScheduler::_onTimer;
+        args.callback = &GpioScheduler::_onTimer;
         args.arg = &_entries[i];
         args.dispatch_method = ESP_TIMER_TASK;
         args.name = "hw_sched";
@@ -24,15 +24,15 @@ bool HardwareScheduler::begin() {
         if (err != ESP_OK) {
             _entries[i].handle = nullptr;
             ok = false;
-            Serial.printf("HardwareScheduler: timer %u create failed (%d)\n", i, err);
+            Serial.printf("GpioScheduler: timer %u create failed (%d)\n", i, err);
         }
     }
 
-    Serial.println("HardwareScheduler: started");
+    Serial.println("GpioScheduler: started");
     return ok;
 }
 
-uint32_t HardwareScheduler::scheduleOnce(uint32_t delay_ms, Action action, void* context) {
+uint32_t GpioScheduler::scheduleOnce(uint32_t delay_ms, Action action, void* context) {
     if (!_mutex || !action || delay_ms == 0) return 0;
 
     Entry* slot = nullptr;
@@ -66,7 +66,7 @@ uint32_t HardwareScheduler::scheduleOnce(uint32_t delay_ms, Action action, void*
         slot->context = nullptr;
         slot->id = 0;
         xSemaphoreGive(_mutex);
-        Serial.printf("HardwareScheduler: start failed for id %lu (%d)\n",
+        Serial.printf("GpioScheduler: start failed for id %lu (%d)\n",
                       (unsigned long)id, err);
         return 0;
     }
@@ -75,7 +75,7 @@ uint32_t HardwareScheduler::scheduleOnce(uint32_t delay_ms, Action action, void*
     return id;
 }
 
-bool HardwareScheduler::cancel(uint32_t timer_id) {
+bool GpioScheduler::cancel(uint32_t timer_id) {
     if (!_mutex || timer_id == 0) return false;
 
     esp_timer_handle_t handle = nullptr;
@@ -96,7 +96,7 @@ bool HardwareScheduler::cancel(uint32_t timer_id) {
     return true;
 }
 
-uint32_t HardwareScheduler::activeCount() const {
+uint32_t GpioScheduler::activeCount() const {
     if (!_mutex) return 0;
     uint32_t count = 0;
     xSemaphoreTake(_mutex, portMAX_DELAY);
@@ -107,11 +107,11 @@ uint32_t HardwareScheduler::activeCount() const {
     return count;
 }
 
-void HardwareScheduler::_onTimer(void* arg) {
+void GpioScheduler::_onTimer(void* arg) {
     Entry* entry = static_cast<Entry*>(arg);
     if (!entry || !entry->owner) return;
 
-    HardwareScheduler* self = entry->owner;
+    GpioScheduler* self = entry->owner;
     Action action = nullptr;
     void* context = nullptr;
     uint32_t id = 0;

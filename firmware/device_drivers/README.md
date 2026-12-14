@@ -18,6 +18,7 @@ on top of them. A driver owns one piece of hardware and nothing else.
 | [SpeakerController](SpeakerController/) | MAX98357A I2S amplifier: master TX, 16-bit stereo PCM, digital volume | ESP-IDF `driver/i2s.h` (bundled) | — |
 | [MoistureSensorController](MoistureSensorController/) | LM393 soil moisture sensor: two-point NVS calibration, hysteresis thresholds | FreeRTOS | StorageController |
 | [RelayController](RelayController/) | GPIO relay or solenoid: AUTO (sensor-driven) and MANUAL (override) modes | — (Arduino only) | — |
+| [GpioController](GpioController/) | Raw GPIO: modes, NVS-stored configuration, one-shot timed sets, pin reservation | — (Arduino only) | `GpioCommand` for the HC00 JSON vocabulary |
 | [StorageController](StorageController/) | NVS key/value store: type-safe get and put, factory reset, free-space reporting | `Preferences.h`, `nvs_flash.h` | — |
 
 ## How the libraries depend on each other

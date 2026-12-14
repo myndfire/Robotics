@@ -121,14 +121,9 @@ CF_STATE_CHAR     = "0000cf02-0000-1000-8000-00805f9b34fb"
 CF_SCHEMA_CHAR    = "0000cf03-0000-1000-8000-00805f9b34fb"
 
 
-@dataclass
-class CommandResult:
-    """Result of a HardwareControl command."""
-
-    ok: bool
-    error: str = ""
-    value: int | None = None
-    raw: dict[str, Any] = field(default_factory=dict)
+# The result type is shared with the HTTP client; re-exported here so existing
+# imports keep working.
+from embedded_system_services.command_result import CommandResult  # noqa: E402
 
 
 @dataclass

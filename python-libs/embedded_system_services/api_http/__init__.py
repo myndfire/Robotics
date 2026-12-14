@@ -13,11 +13,13 @@ Usage:
         await cam.reset_wifi()
 """
 
+from embedded_system_services.command_result import CommandResult
 from embedded_system_services.api_http.client import (
     ApiHttpClient,
     ApiHttpError,
     CameraInfo,
     CameraSettings,
+    GpioController,
 )
 
 __all__ = [
@@ -25,4 +27,6 @@ __all__ = [
     "ApiHttpError",
     "CameraInfo",
     "CameraSettings",
+    "CommandResult",
+    "GpioController",
 ]

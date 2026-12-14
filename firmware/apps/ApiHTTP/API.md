@@ -264,6 +264,51 @@ An unknown command answers `400 {"error":"unknown_cmd"}`.
 While the flash is held on, `GET /camera/capture?flash=1` does not toggle the
 LED twice; it simply uses the lit state.
 
+## GPIO
+
+The camera board's free pins are controllable over HTTP with the same command
+vocabulary the BLE firmware uses, because both transports share
+`firmware/device_drivers/GpioController` and `firmware/services/GpioCommand`.
+
+```bash
+# Drive GPIO 40 high
+curl -X POST -H 'Content-Type: application/json' \
+     -d '{"id":1,"op":"gpio.set","pin":40,"value":1}' \
+     http://192.168.1.16/gpio/command
+
+# Read it back
+curl -X POST -H 'Content-Type: application/json' \
+     -d '{"id":2,"op":"gpio.get","pin":40}' \
+     http://192.168.1.16/gpio/command
+```
+
+| Command | Fields | Reply |
+|---|---|---|
+| `gpio.set` | `pin`, `value` (0/1) | `{"id":N,"ok":true}` |
+| `gpio.get` | `pin` | `{"id":N,"ok":true,"value":0\|1}` |
+| `gpio.set_mode` | `pin`, `mode` (`out`, `in`, `ain`) | `{"id":N,"ok":true}` |
+| `gpio.set_timed` | `pin`, `value`, `duration_ms`, `final_value` | `{"id":N,"ok":true}` immediately; the device applies `final_value` later |
+| `gpio.state` | — | `{"id":N,"ok":true,"pins":[{"pin","value","mode"},...]}` |
+
+`id` is required and echoed; the firmware only answers non-zero ids.
+
+**Command failures are still HTTP 200.** Check `ok` and `error`, exactly like
+the BLE client: `invalid_json`, `missing_id`, `missing_op`, `invalid_pin`,
+`invalid_value`, `invalid_mode`, `invalid_args`, `invalid_duration`,
+`invalid_final_value`, `unknown_op`, `pin_reserved`, `not_configured`,
+`timeout`.
+
+| Endpoint | Response |
+|---|---|
+| `POST /gpio/command` | the command reply above |
+| `GET /gpio/state` | the same shape as `gpio.state` (id is 1) |
+| `GET /gpio/capabilities` | `{"protocol":1,"ops":[...]}` — the AC03 document |
+
+**Safety:** every pin the camera preset owns (data, sync, clock, SCCB, flash
+LED) is reserved from boot. Writing one answers `pin_reserved` instead of
+breaking the camera. Pin modes are stored in NVS namespace `gpio`; **values are
+not**, so outputs boot LOW after a reset.
+
 ## GET /info
 
 ```json

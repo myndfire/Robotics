@@ -24,9 +24,9 @@ from agent_harness.memory import MessageHistory
 from agent_harness.model_config import ModelConfig
 from agent_harness.prompts import StaticPrompts
 
-_DEFAULT_MODEL = "Qwen3-VL-4B-Instruct-4bit"
-_DEFAULT_PROVIDER = "openai"
-_DEFAULT_BASE_URL = "http://localhost:8000/v1"
+_DEFAULT_MODEL = "gemma4:e4b-mlx"
+_DEFAULT_PROVIDER = "ollama"
+_DEFAULT_BASE_URL = "http://localhost:11434/v1"
 
 _DEFAULT_PROMPT = (
     "Describe what you see in this image. Be specific and factual. "
@@ -39,7 +39,7 @@ def resolve_model() -> str:
 
     Returns:
         str: Model name from CAMERA_AGENT_VISION_MODEL, defaulting to
-        Qwen3-VL-4B-Instruct-4bit.
+        gemma4:e4b-mlx on the local Ollama server.
     """
     return os.getenv("CAMERA_AGENT_VISION_MODEL", _DEFAULT_MODEL)
 
@@ -49,7 +49,7 @@ def resolve_provider() -> str:
 
     Returns:
         str: CAMERA_AGENT_VISION_PROVIDER, falling back to
-        CAMERA_AGENT_PROVIDER, then openai.
+        CAMERA_AGENT_PROVIDER, then "ollama".
     """
     return os.getenv(
         "CAMERA_AGENT_VISION_PROVIDER",
@@ -61,13 +61,13 @@ def resolve_base_url() -> str | None:
     """Resolve the vision model endpoint.
 
     Returns:
-        str | None: CAMERA_AGENT_VISION_BASE_URL, falling back to
-        CAMERA_AGENT_BASE_URL, or None when neither is set.
+        str: CAMERA_AGENT_VISION_BASE_URL, falling back to
+        CAMERA_AGENT_BASE_URL, then the local Ollama endpoint.
     """
     return (
         os.getenv("CAMERA_AGENT_VISION_BASE_URL")
         or os.getenv("CAMERA_AGENT_BASE_URL")
-        or None
+        or _DEFAULT_BASE_URL
     )
 
 

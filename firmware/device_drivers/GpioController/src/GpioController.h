@@ -2,19 +2,20 @@
 
 #include <Arduino.h>
 #include <StorageController.h>
+#include <functional>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
 
-#include "HardwareScheduler.h"
+#include "GpioScheduler.h"
 
 /*
- * GpioModule — GPIO backend for the HC00 HardwareControl service.
+ * GpioController — GPIO backend for the HC00 HardwareControl service.
  *
  * Owns pin state, NVS persistence, and the GPIO task. It no longer exposes a
  * BLE service; HardwareControlModule routes JSON commands into this module.
  */
-class GpioModule {
+class GpioController {
 public:
     static const uint8_t MAX_PINS = 5;
 
@@ -60,9 +61,17 @@ public:
         int value{0};
     };
 
-    GpioModule();
+    GpioController();
 
-    bool begin(HardwareScheduler* scheduler, QueueHandle_t event_queue);
+    /*
+     * Completion events for timed sets. The transport decides what to do with
+     * them: ApiBLE queues them for a BLE notification, ApiHTTP may ignore or
+     * log them. Default is a no-op, so a transport without notifications does
+     * not have to invent a queue.
+     */
+    using EventHandler = std::function<void(const Event&)>;
+
+    bool begin(GpioScheduler* scheduler, EventHandler onEvent = {});
     bool execute(const Request& request, Result& result, uint32_t timeout_ms);
 
     /* Prevent GPIO operations from touching a pin owned by another peripheral. */
@@ -70,7 +79,9 @@ public:
 
 private:
     static const uint8_t REQUEST_QUEUE_DEPTH = 16;
-    static const uint8_t MAX_RESERVED_PINS = 8;
+    // One bit per pin; GPIO numbers are 0-63 on this family, so the mask
+    // never runs out before the board does.
+    static const uint8_t MAX_GPIO_NUMBER = 63;
     static const uint8_t RESULT_QUEUE_DEPTH = 4;
     static const uint16_t TASK_STACK = 4096;
     static const uint8_t TASK_PRIO = 2;
@@ -85,20 +96,19 @@ private:
     };
 
     struct TimedContext {
-        GpioModule* owner{nullptr};
+        GpioController* owner{nullptr};
         uint8_t index{0};
     };
 
     bool _isReserved(uint8_t pin) const;
 
     StorageController _store;
-    uint8_t _reservedPins[MAX_RESERVED_PINS]{};
-    uint8_t _reservedCount{0};
+    uint64_t _reservedMask{0};
     QueueHandle_t _requestQueue{nullptr};
     QueueHandle_t _resultQueue{nullptr};
-    QueueHandle_t _eventQueue{nullptr};
+    EventHandler _onEvent;
     TaskHandle_t _taskHandle{nullptr};
-    HardwareScheduler* _scheduler{nullptr};
+    GpioScheduler* _scheduler{nullptr};
 
     GpioPin _pins[MAX_PINS];
     uint8_t _pinCount{0};

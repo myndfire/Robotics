@@ -22,10 +22,13 @@ different camera is reported instead of silently monitored.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from typing import Any, Mapping
 
 import httpx
+
+from embedded_system_services.command_result import CommandResult
 
 __all__ = ["ApiHttpClient", "ApiHttpError", "CameraInfo", "CameraSettings"]
 
@@ -148,6 +151,70 @@ class CameraSettings:
         return {key: getattr(self, key) for key in SETTINGS_KEYS}
 
 
+class GpioController:
+    """Typed GPIO facade over ``POST /gpio/command``.
+
+    The method names and return type match the BLE client's GPIO facade, so
+    agent tools can move between transports without changing a line.
+    """
+
+    def __init__(self, client: "ApiHttpClient"):
+        self._client = client
+        self._next_id = 1
+
+    async def execute(self, op: str, **arguments: Any) -> CommandResult:
+        """Send one HC00 command and parse the reply."""
+        payload: dict[str, Any] = {"id": self._next_id, "op": op, **arguments}
+        self._next_id += 1
+        response = await self._client._request(
+            "POST", "/gpio/command", json_body=payload
+        )
+        data = response.json()
+        return CommandResult(
+            ok=bool(data.get("ok", False)),
+            error=str(data.get("error", "")),
+            value=data.get("value"),
+            raw=data,
+        )
+
+    async def set(self, pin: int, value: int) -> CommandResult:
+        return await self.execute("gpio.set", pin=pin, value=value)
+
+    async def get(self, pin: int) -> CommandResult:
+        return await self.execute("gpio.get", pin=pin)
+
+    async def set_mode(self, pin: int, mode: str) -> CommandResult:
+        return await self.execute("gpio.set_mode", pin=pin, mode=mode)
+
+    async def state(self) -> CommandResult:
+        return await self.execute("gpio.state")
+
+    async def set_timed(
+        self,
+        pin: int,
+        value: int,
+        duration_sec: float,
+        final_value: int,
+    ) -> CommandResult:
+        if not math.isfinite(duration_sec) or duration_sec <= 0:
+            return CommandResult(False, "duration_sec must be positive")
+        duration_ms = max(1, round(duration_sec * 1000))
+        if duration_ms > 0xFFFFFFFF:
+            return CommandResult(False, "duration_sec is too large")
+        return await self.execute(
+            "gpio.set_timed",
+            pin=pin,
+            value=value,
+            duration_ms=duration_ms,
+            final_value=final_value,
+        )
+
+    async def capabilities(self) -> dict[str, Any]:
+        """GET /gpio/capabilities."""
+        response = await self._client._request("GET", "/gpio/capabilities")
+        return response.json()
+
+
 class ApiHttpClient:
     """Async client for one ApiHTTP camera.
 
@@ -179,6 +246,7 @@ class ApiHttpClient:
         self.expected_id = expected_id
         self.timeout = timeout
         self._owns_transport = transport is None
+        self.gpio = GpioController(self)
         self._client = transport or httpx.AsyncClient(
             base_url=self._base_url(), timeout=timeout
         )

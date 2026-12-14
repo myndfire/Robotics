@@ -6,13 +6,13 @@
 #include <freertos/semphr.h>
 
 /*
- * HardwareScheduler — lean one-shot hardware timer pool.
+ * GpioScheduler — lean one-shot hardware timer pool.
  *
  * Actions run in the esp_timer task and must be short and non-blocking.
  * In practice an action should enqueue a command to the owning module task;
  * it must not touch hardware or NVS directly.
  */
-class HardwareScheduler {
+class GpioScheduler {
 public:
     using Action = void (*)(uint32_t timer_id, void* context);
 
@@ -26,7 +26,7 @@ private:
 
     struct Entry {
         esp_timer_handle_t handle{nullptr};
-        HardwareScheduler* owner{nullptr};
+        GpioScheduler* owner{nullptr};
         Action action{nullptr};
         void* context{nullptr};
         uint32_t id{0};

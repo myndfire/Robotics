@@ -458,6 +458,22 @@ void CameraController::setPin(int d0, int d1, int d2, int d3,
 // ── Lifecycle ───────────────────────────────────────────────────────────
 //
 // begin() calls esp_camera_init() with the configured camera_config_t.
+uint8_t CameraController::presetPins(int* out, uint8_t maxCount) const {
+    const int pins[] = {
+        _config.pin_d0, _config.pin_d1, _config.pin_d2, _config.pin_d3,
+        _config.pin_d4, _config.pin_d5, _config.pin_d6, _config.pin_d7,
+        _config.pin_vsync, _config.pin_href, _config.pin_pclk, _config.pin_xclk,
+        _config.pin_sccb_sda, _config.pin_sccb_scl,
+        _config.pin_pwdn, _config.pin_reset, _ledPin,
+    };
+
+    uint8_t count = 0;
+    for (const int pin : pins) {
+        if (pin >= 0 && count < maxCount) out[count++] = pin;
+    }
+    return count;
+}
+
 // The driver: (1) configures LEDC for the XCLK output, (2) powers up the
 // sensor via PWDN / RESET pins if connected, (3) probes the sensor PID
 // over SCCB/I2C, (4) loads the correct register table, (5) allocates the

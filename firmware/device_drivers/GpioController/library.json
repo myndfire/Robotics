@@ -1,0 +1,11 @@
+{
+  "name": "GpioController",
+  "version": "1.0.0",
+  "description": "ESP32-S3 GPIO driver: pin modes, NVS-persisted configuration, one-shot timed sets via esp_timer, and pin reservation so peripherals keep their lines. Transport independent; GpioCommand (services) adds the HC00 JSON vocabulary.",
+  "authors": [{ "name": "myndfire" }],
+  "frameworks": ["arduino"],
+  "platforms": ["espressif32"],
+  "dependencies": {
+    "bblanchon/ArduinoJson": "^7.0.0"
+  }
+}

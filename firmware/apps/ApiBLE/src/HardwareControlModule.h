@@ -9,20 +9,24 @@
 #include <freertos/queue.h>
 #include <freertos/task.h>
 
-#include "GpioModule.h"
+#include <GpioController.h>
 
 /*
- * HardwareControlModule — structured HC00 JSON command service.
+ * HardwareControlModule — BLE transport for the HC00 command service.
  *
- * HC01 Write  — JSON command
- * HC02 Notify — JSON response and async events
- * HC03 Read   — JSON capabilities
+ * The command vocabulary and the replies live in GpioCommand; this class only
+ * moves bytes over AC01/AC02 and forwards timed-set events. Keeping it thin is
+ * what makes the BLE and HTTP GPIO APIs identical.
+ *
+ * AC01 Write  — JSON command
+ * AC02 Notify — JSON response and async events
+ * AC03 Read   — JSON capabilities
  */
 class HardwareControlModule {
 public:
     HardwareControlModule();
 
-    bool begin(GpioModule* gpio, QueueHandle_t event_queue);
+    bool begin(GpioController* gpio, QueueHandle_t event_queue);
     void attach(BLEServer* server);
     void onMtuChanged(uint16_t mtu);
     void onDisconnect();
@@ -38,13 +42,12 @@ private:
     static const uint8_t COMMAND_QUEUE_DEPTH = 8;
     static const uint16_t MAX_COMMAND_JSON = 256;
     static const uint16_t RESPONSE_BUFFER = 256;
-    static const uint32_t GPIO_TIMEOUT_MS = 1000;
 
     struct RawCommand {
         char json[MAX_COMMAND_JSON];
     };
 
-    GpioModule* _gpio{nullptr};
+    GpioController* _gpio{nullptr};
     QueueHandle_t _commandQueue{nullptr};
     QueueHandle_t _eventQueue{nullptr};
     TaskHandle_t _taskHandle{nullptr};
@@ -57,9 +60,8 @@ private:
 
     void _onCommandWrite();
     void _handleCommand(const char* json);
-    void _send(JsonDocument& doc);
-    void _sendError(uint32_t id, const char* error);
-    void _sendGpioEvent(const GpioModule::Event& event);
+    void _sendRaw(const String& json);
+    void _sendGpioEvent(const GpioController::Event& event);
 
     static void _taskEntry(void* pv);
     void _runTask();

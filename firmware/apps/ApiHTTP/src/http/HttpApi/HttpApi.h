@@ -17,7 +17,10 @@
 #include "core/SystemService/SystemService.h"
 #include "core/WifiStation/WifiStation.h"
 #include "http/AdminRoutes/AdminRoutes.h"
+#include <GpioController.h>
+
 #include "http/CameraRoutes/CameraRoutes.h"
+#include "http/GpioRoutes/GpioRoutes.h"
 #include "http/IdentityRoutes/IdentityRoutes.h"
 #include "http/InfoRoutes/InfoRoutes.h"
 #include "http/PortalRoutes/PortalRoutes.h"
@@ -34,7 +37,7 @@ public:
 
     HttpApi(DeviceIdentity& identity, WifiStation& wifi, CameraService& camera,
             CameraSettingsStore& cameraStore, DeviceIdentityStore& identityStore,
-            SystemService& system);
+            SystemService& system, GpioController& gpio);
 
     /* Register every route and start listening. */
     void begin();
@@ -47,6 +50,7 @@ private:
     WebServer      _server{PORT};      // declared before _router
     Router         _router;
     CameraRoutes   _cameraRoutes;
+    GpioRoutes     _gpioRoutes;
     InfoRoutes     _infoRoutes;
     IdentityRoutes _identityRoutes;
     AdminRoutes    _adminRoutes;

@@ -186,7 +186,7 @@ changes. Only the prefix is user-editable, with `POST /config`.
 | `get_speaker_status()` | — | `dict` | Read speaker state/events |
 | `get_speaker_settings()` / `set_speaker_settings(**kwargs)` | `volume` | `dict` / `None` | Read/update speaker settings |
 | `get_speaker_params()` | — | `dict` | Read valid speaker settings schema |
-| `gpio.set(pin, value)` | `pin: int, value: int` | `CommandResult` | Drive a GPIO output |
+| `gpio.set(pin, value)` | `pin: int, value: int` | `CommandResult` | Drive a GPIO output (same facade on both clients) |
 | `gpio.get(pin)` | `pin: int` | `CommandResult` | Read a GPIO pin |
 | `gpio.set_mode(pin, mode)` | `pin: int, mode: str` | `CommandResult` | GPIO mode: `"out"`, `"in"`, `"ain"` |
 | `gpio.set_timed(pin, value, duration_sec, final_value)` | all required | `CommandResult` | Hold a GPIO level, then drive an explicit final level |
@@ -272,6 +272,9 @@ What this library adds on top of the raw contract:
   different camera raises `ApiHttpError(409, ...)`.
 - **Settings codec** — `CameraSettings` maps the JSON settings object to
   attributes in firmware order, with the shared schema's defaults.
+- **GPIO facade** — `ApiHttpClient.gpio` speaks the same HC00 commands as the
+  BLE client (`set`, `get`, `set_mode`, `set_timed`, `state`) through
+  `POST /gpio/command`, and returns the shared `CommandResult`.
 - **Partial updates** — `update_settings()` sends only the keys you pass, so it
   cannot reset the others.
 - **JPEG check** — `capture()` verifies the `FF D8` / `FF D9` markers.

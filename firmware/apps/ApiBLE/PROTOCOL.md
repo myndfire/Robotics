@@ -209,7 +209,14 @@ a live connection, so after reconnecting read AB04 to learn the current state.
 
 ## HardwareControl service — `0000ac00`
 
-Source: `HardwareControlModule.cpp` and `GpioModule.cpp`.
+Source: `HardwareControlModule.cpp` for the BLE plumbing,
+`firmware/services/GpioCommand` for this command vocabulary, and
+`firmware/device_drivers/GpioController` for pins, modes, NVS and timers.
+
+ApiHTTP serves the **same commands and replies** from `POST /gpio/command`
+(plus `GET /gpio/state` and `GET /gpio/capabilities`), because both transports
+call the same `GpioCommand` adapter. A client can move between Wi-Fi and
+Bluetooth without changing its parser.
 
 | Characteristic | UUID | Properties | Purpose |
 |---|---|---|---|

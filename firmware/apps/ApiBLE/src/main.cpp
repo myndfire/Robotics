@@ -27,18 +27,18 @@
 #include "ApiBleManager.h"
 #include "CameraBleModule.h"
 #include "ConfigBleModule.h"
-#include "GpioModule.h"
+#include <GpioController.h>
+#include <GpioScheduler.h>
 #include "HardwareControlModule.h"
-#include "HardwareScheduler.h"
 #include "MicrophoneBleModule.h"
 #include "SpeakerBleModule.h"
 
 ApiBleManager         mgr;
-HardwareScheduler     scheduler;
+GpioScheduler         scheduler;
 CameraBleModule       cam;
 MicrophoneBleModule   mic;
 SpeakerBleModule      spk;
-GpioModule            gpio;
+GpioController        gpio;
 ConfigBleModule       cfg;
 HardwareControlModule hc;
 QueueHandle_t         gpioEvents = nullptr;
@@ -73,7 +73,7 @@ void setup() {
         Serial.println("WARNING: HardwareScheduler failed to initialize");
     }
 
-    gpioEvents = xQueueCreate(8, sizeof(GpioModule::Event));
+    gpioEvents = xQueueCreate(8, sizeof(GpioController::Event));
     if (!gpioEvents) {
         Serial.println("WARNING: GPIO event queue creation failed");
     }
@@ -85,8 +85,11 @@ void setup() {
     gpio.reservePin(SpeakerController::DEFAULT_LRC_PIN);
     gpio.reservePin(SpeakerController::DEFAULT_DATA_PIN);
 
-    if (!gpio.begin(&scheduler, gpioEvents)) {
-        Serial.println("WARNING: GpioModule initialization failed");
+    // One completion callback: BLE turns it into a notification, HTTP ignores it.
+    if (!gpio.begin(&scheduler, [](const GpioController::Event& event) {
+            if (gpioEvents) xQueueSend(gpioEvents, &event, 0);
+        })) {
+        Serial.println("WARNING: GpioController initialization failed");
     }
 
     cfg.begin("cfg");

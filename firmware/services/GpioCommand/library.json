@@ -1,0 +1,11 @@
+{
+  "name": "GpioCommand",
+  "version": "1.0.0",
+  "description": "HC00 JSON command adapter for GpioController. Shared by ApiBLE and ApiHTTP so the BLE and HTTP GPIO APIs accept identical commands and return identical errors. One implementation of the gpio.set/get/set_mode/set_timed/state vocabulary.",
+  "authors": [{ "name": "myndfire" }],
+  "frameworks": ["arduino"],
+  "platforms": ["espressif32"],
+  "dependencies": {
+    "bblanchon/ArduinoJson": "^7.0.0"
+  }
+}

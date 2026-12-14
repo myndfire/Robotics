@@ -1,8 +1,8 @@
-#include "GpioModule.h"
+#include "GpioController.h"
 
 namespace {
 
-bool fail(GpioModule::Result& result, const char* error) {
+bool fail(GpioController::Result& result, const char* error) {
     result.ok = false;
     snprintf(result.error, sizeof(result.error), "%s", error);
     return false;
@@ -10,23 +10,21 @@ bool fail(GpioModule::Result& result, const char* error) {
 
 }  // namespace
 
-GpioModule::GpioModule() {}
+GpioController::GpioController() {}
 
-void GpioModule::reservePin(uint8_t pin) {
-    if (_isReserved(pin) || _reservedCount >= MAX_RESERVED_PINS) return;
-    _reservedPins[_reservedCount++] = pin;
+void GpioController::reservePin(uint8_t pin) {
+    if (pin > MAX_GPIO_NUMBER) return;
+    _reservedMask |= (uint64_t{1} << pin);
 }
 
-bool GpioModule::_isReserved(uint8_t pin) const {
-    for (uint8_t i = 0; i < _reservedCount; i++) {
-        if (_reservedPins[i] == pin) return true;
-    }
-    return false;
+bool GpioController::_isReserved(uint8_t pin) const {
+    if (pin > MAX_GPIO_NUMBER) return false;
+    return (_reservedMask & (uint64_t{1} << pin)) != 0;
 }
 
-bool GpioModule::begin(HardwareScheduler* scheduler, QueueHandle_t event_queue) {
+bool GpioController::begin(GpioScheduler* scheduler, EventHandler onEvent) {
     _scheduler = scheduler;
-    _eventQueue = event_queue;
+    _onEvent = std::move(onEvent);
 
     memset(_pins, 0, sizeof(_pins));
     _pinCount = 0;
@@ -40,18 +38,18 @@ bool GpioModule::begin(HardwareScheduler* scheduler, QueueHandle_t event_queue) 
     _requestQueue = xQueueCreate(REQUEST_QUEUE_DEPTH, sizeof(Request));
     _resultQueue = xQueueCreate(RESULT_QUEUE_DEPTH, sizeof(Result));
     if (!_requestQueue || !_resultQueue) {
-        Serial.println("GpioModule: queue creation failed");
+        Serial.println("GpioController: queue creation failed");
         return false;
     }
 
     xTaskCreatePinnedToCore(_taskEntry, "gpio_task", TASK_STACK,
                             this, TASK_PRIO, &_taskHandle, 1);
 
-    Serial.println("GpioModule: started");
+    Serial.println("GpioController: started");
     return true;
 }
 
-bool GpioModule::execute(const Request& request, Result& result, uint32_t timeout_ms) {
+bool GpioController::execute(const Request& request, Result& result, uint32_t timeout_ms) {
     if (!_requestQueue || !_resultQueue) return false;
 
     if (xQueueSend(_requestQueue, &request, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
@@ -80,63 +78,59 @@ bool GpioModule::execute(const Request& request, Result& result, uint32_t timeou
 
 // ── NVS persistence ──────────────────────────────────────────────────────
 
-void GpioModule::_loadState() {
+void GpioController::_loadState() {
+    // Only modes are restored. A stored output value would re-energise a relay
+    // or pump after a reboot (or after flashing the other firmware), so
+    // outputs boot LOW and values stay in RAM.
     _store.begin("gpio");
-    String pinsStr = _store.get<String>("pins", "");
-    if (pinsStr.length() > 0) {
-        int start = 0;
-        while (start < (int)pinsStr.length()) {
-            int semi = pinsStr.indexOf(';', start);
-            if (semi < 0) semi = pinsStr.length();
-            String entry = pinsStr.substring(start, semi);
-            int colon1 = entry.indexOf(':');
-            int colon2 = entry.indexOf(':', colon1 + 1);
-            if (colon1 > 0 && colon2 > colon1) {
-                uint8_t num = entry.substring(0, colon1).toInt();
-                uint8_t mode = entry.substring(colon1 + 1, colon2).toInt();
-                uint16_t val = entry.substring(colon2 + 1).toInt();
-
-                if (_isReserved(num)) {
-                    start = semi + 1;
-                    continue;
-                }
-
-                if (_pinCount < MAX_PINS) {
-                    GpioPin pin{};
-                    pin.number = num;
-                    pin.mode = mode;
-                    pin.value = val;
-
-                    if (mode == 1) {
-                        pinMode(num, OUTPUT);
-                        digitalWrite(num, val ? HIGH : LOW);
-                    } else if (mode == 2) {
-                        pinMode(num, INPUT);
-                        pin.value = digitalRead(num);
-                    } else if (mode == 3) {
-                        pinMode(num, INPUT);
-                        pin.value = analogRead(num);
-                    }
-                    _pins[_pinCount++] = pin;
-                }
-            }
-            start = semi + 1;
-        }
-    }
+    const String pinsStr = _store.get<String>("pins", "");
     _store.end();
+
+    int start = 0;
+    while (start < (int)pinsStr.length()) {
+        int semi = pinsStr.indexOf(';', start);
+        if (semi < 0) semi = pinsStr.length();
+        const String entry = pinsStr.substring(start, semi);
+
+        const int colon1 = entry.indexOf(':');
+        const int colon2 = entry.indexOf(':', colon1 + 1);
+        if (colon1 > 0) {
+            const uint8_t num = entry.substring(0, colon1).toInt();
+            const uint8_t mode = (colon2 > colon1)
+                                     ? entry.substring(colon1 + 1, colon2).toInt()
+                                     : entry.substring(colon1 + 1).toInt();
+
+            if (!_isReserved(num) && _pinCount < MAX_PINS) {
+                GpioPin pin{};
+                pin.number = num;
+                pin.mode = mode;
+                pin.value = 0;
+
+                if (mode == 1) {
+                    pinMode(num, OUTPUT);
+                    digitalWrite(num, LOW);   // never restore a stored HIGH
+                } else if (mode == 2) {
+                    pinMode(num, INPUT);
+                    pin.value = digitalRead(num);
+                } else if (mode == 3) {
+                    pinMode(num, INPUT);
+                    pin.value = analogRead(num);
+                }
+                _pins[_pinCount++] = pin;
+            }
+        }
+        start = semi + 1;
+    }
 }
 
-void GpioModule::_saveState() {
+void GpioController::_saveState() {
+    // Mode only, for the reason in _loadState(): a persisted value would drive
+    // hardware at boot without the user asking.
     _store.begin("gpio");
     String pinsStr;
     for (uint8_t i = 0; i < _pinCount; i++) {
-        const uint16_t persisted =
-            _pins[i].timed_timer_id != 0 ? _pins[i].timed_final_value
-                                         : _pins[i].value;
         if (i > 0) pinsStr += ";";
-        pinsStr += String(_pins[i].number) + ":" +
-                   String(_pins[i].mode) + ":" +
-                   String(persisted);
+        pinsStr += String(_pins[i].number) + ":" + String(_pins[i].mode);
     }
     _store.put<String>("pins", pinsStr);
     _store.end();
@@ -144,14 +138,14 @@ void GpioModule::_saveState() {
 
 // ── Pin helpers ──────────────────────────────────────────────────────────
 
-GpioModule::GpioPin* GpioModule::_findPin(uint8_t number) {
+GpioController::GpioPin* GpioController::_findPin(uint8_t number) {
     for (uint8_t i = 0; i < _pinCount; i++) {
         if (_pins[i].number == number) return &_pins[i];
     }
     return nullptr;
 }
 
-GpioModule::GpioPin* GpioModule::_getOrCreatePin(uint8_t number, uint8_t mode) {
+GpioController::GpioPin* GpioController::_getOrCreatePin(uint8_t number, uint8_t mode) {
     GpioPin* pin = _findPin(number);
     if (pin) {
         pin->mode = mode;
@@ -167,13 +161,13 @@ GpioModule::GpioPin* GpioModule::_getOrCreatePin(uint8_t number, uint8_t mode) {
     return &_pins[_pinCount++];
 }
 
-int GpioModule::_pinIndex(GpioPin* pin) {
+int GpioController::_pinIndex(GpioPin* pin) {
     const int index = static_cast<int>(pin - _pins);
     if (index < 0 || index >= MAX_PINS) return -1;
     return index;
 }
 
-void GpioModule::_cancelTimed(GpioPin* pin) {
+void GpioController::_cancelTimed(GpioPin* pin) {
     if (!pin) return;
     if (pin->timed_timer_id != 0 && _scheduler) {
         _scheduler->cancel(pin->timed_timer_id);
@@ -183,7 +177,7 @@ void GpioModule::_cancelTimed(GpioPin* pin) {
     pin->timed_final_value = 0;
 }
 
-void GpioModule::_fillState(Result& result) {
+void GpioController::_fillState(Result& result) {
     uint8_t order[MAX_PINS];
     for (uint8_t i = 0; i < _pinCount; i++) order[i] = i;
 
@@ -216,16 +210,13 @@ void GpioModule::_fillState(Result& result) {
     }
 }
 
-void GpioModule::_postEvent(const Event& event) {
-    if (!_eventQueue) return;
-    if (xQueueSend(_eventQueue, &event, 0) != pdTRUE) {
-        Serial.println("GpioModule: event queue full");
-    }
+void GpioController::_postEvent(const Event& event) {
+    if (_onEvent) _onEvent(event);
 }
 
 // ── Request handlers ─────────────────────────────────────────────────────
 
-bool GpioModule::_handleRequest(const Request& request, Result& result) {
+bool GpioController::_handleRequest(const Request& request, Result& result) {
     switch (request.op) {
         case Op::Set:        return _handleSet(request, result);
         case Op::Get:        return _handleGet(request, result);
@@ -237,7 +228,7 @@ bool GpioModule::_handleRequest(const Request& request, Result& result) {
     }
 }
 
-bool GpioModule::_handleSet(const Request& request, Result& result) {
+bool GpioController::_handleSet(const Request& request, Result& result) {
     if (_isReserved(request.pin)) return fail(result, "pin_reserved");
     if (request.value != 0 && request.value != 1) {
         return fail(result, "invalid_value");
@@ -257,7 +248,7 @@ bool GpioModule::_handleSet(const Request& request, Result& result) {
     return true;
 }
 
-bool GpioModule::_handleGet(const Request& request, Result& result) {
+bool GpioController::_handleGet(const Request& request, Result& result) {
     if (_isReserved(request.pin)) return fail(result, "pin_reserved");
     GpioPin* pin = _findPin(request.pin);
     if (!pin || pin->mode == 0) return fail(result, "not_configured");
@@ -276,7 +267,7 @@ bool GpioModule::_handleGet(const Request& request, Result& result) {
     return true;
 }
 
-bool GpioModule::_handleSetMode(const Request& request, Result& result) {
+bool GpioController::_handleSetMode(const Request& request, Result& result) {
     if (_isReserved(request.pin)) return fail(result, "pin_reserved");
     uint8_t mode = 0;
     if (strcmp(request.mode, "out") == 0) mode = 1;
@@ -306,7 +297,7 @@ bool GpioModule::_handleSetMode(const Request& request, Result& result) {
     return true;
 }
 
-bool GpioModule::_handleSetTimed(const Request& request, Result& result) {
+bool GpioController::_handleSetTimed(const Request& request, Result& result) {
     if (_isReserved(request.pin)) return fail(result, "pin_reserved");
     if (request.value != 0 && request.value != 1) {
         return fail(result, "invalid_value");
@@ -342,7 +333,7 @@ bool GpioModule::_handleSetTimed(const Request& request, Result& result) {
     pin->timed_request_id = request.request_id;
 
     const uint32_t timer_id = _scheduler->scheduleOnce(
-        request.duration_ms, &GpioModule::_timedCallback, &_timedCtx[index]);
+        request.duration_ms, &GpioController::_timedCallback, &_timedCtx[index]);
 
     if (timer_id == 0) {
         digitalWrite(request.pin, request.final_value ? HIGH : LOW);
@@ -357,7 +348,7 @@ bool GpioModule::_handleSetTimed(const Request& request, Result& result) {
     return true;
 }
 
-bool GpioModule::_handleFinal(const Request& request, Result& result) {
+bool GpioController::_handleFinal(const Request& request, Result& result) {
     GpioPin* pin = _findPin(request.pin);
     if (!pin || pin->timed_timer_id == 0 ||
         pin->timed_timer_id != request.timer_id) {
@@ -384,11 +375,11 @@ bool GpioModule::_handleFinal(const Request& request, Result& result) {
 
 // ── FreeRTOS task ────────────────────────────────────────────────────────
 
-void GpioModule::_taskEntry(void* pv) {
-    static_cast<GpioModule*>(pv)->_runTask();
+void GpioController::_taskEntry(void* pv) {
+    static_cast<GpioController*>(pv)->_runTask();
 }
 
-void GpioModule::_runTask() {
+void GpioController::_runTask() {
     Request request;
     for (;;) {
         if (!_requestQueue) {
@@ -406,17 +397,17 @@ void GpioModule::_runTask() {
 
         if (request.request_id != 0 && request.op != Op::FinalTimed) {
             if (xQueueSend(_resultQueue, &result, 0) != pdTRUE) {
-                Serial.println("GpioModule: result queue full");
+                Serial.println("GpioController: result queue full");
             }
         }
     }
 }
 
-void GpioModule::_timedCallback(uint32_t timer_id, void* context) {
+void GpioController::_timedCallback(uint32_t timer_id, void* context) {
     TimedContext* ctx = static_cast<TimedContext*>(context);
     if (!ctx || !ctx->owner) return;
 
-    GpioModule* self = ctx->owner;
+    GpioController* self = ctx->owner;
     const uint8_t index = ctx->index;
     if (index >= MAX_PINS) return;
 
@@ -427,7 +418,7 @@ void GpioModule::_timedCallback(uint32_t timer_id, void* context) {
     request.timer_id = timer_id;
 
     if (xQueueSend(self->_requestQueue, &request, 0) != pdTRUE) {
-        Serial.printf("GpioModule: final queue full for timer %lu\n",
+        Serial.printf("GpioController: final queue full for timer %lu\n",
                       (unsigned long)timer_id);
     }
 }

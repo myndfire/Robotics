@@ -251,6 +251,13 @@ public:
     // ── State ────────────────────────────────────────────────────
 
     bool      isInitialized() const { return _initialized; }
+    /*
+     * Pins this board preset owns (data, sync, clock, SCCB, flash LED), so
+     * another subsystem can reserve them before touching GPIO. Pins that are
+     * not connected (-1) are skipped. Returns how many were written.
+     */
+    uint8_t presetPins(int* out, uint8_t maxCount) const;
+
     BoardModel getModel()      const { return _model; }
 
 private:
