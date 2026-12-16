@@ -52,6 +52,7 @@
 #     assert_json_error          {"error":"code"}
 #     assert_json_value          top-level JSON value
 #     assert_settings_value      value inside the {"settings":{...}} envelope
+#     assert_settings_match      all keys inside {"settings":{...}} match an object
 #     assert_json_has            a key exists in a JSON object
 #
 # TESTING CONVENTIONS
@@ -507,6 +508,28 @@ assert_settings_value() {
         pass "$what: $want"
     else
         fail "$what" "\"$got\", expected \"$want\""
+    fi
+}
+
+# assert_settings_match JSON [WHAT]
+# Every key in the JSON object must equal the matching key inside the
+# {"settings":{...}} envelope of the current response body. Extra settings in
+# the response are ignored so a partial request can be checked.
+assert_settings_match() {
+    local want="$1" what="${2:-settings match}" detail
+    if detail="$(python3 -c '
+import json, sys
+want = json.loads(sys.argv[1])
+got = json.load(open(sys.argv[2])).get("settings", {})
+bad = [f"{k}: got {got.get(k)!r}, expected {v!r}"
+       for k, v in want.items() if got.get(k) != v]
+if bad:
+    print("; ".join(bad))
+    sys.exit(1)
+' "$want" "$TMP/body" 2>/dev/null)"; then
+        pass "$what"
+    else
+        fail "$what" "${detail:-$(body)}"
     fi
 }
 

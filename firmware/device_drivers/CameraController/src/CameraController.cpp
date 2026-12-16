@@ -530,6 +530,21 @@ void CameraController::release(camera_fb_t* fb) {
     if (fb) esp_camera_fb_return(fb);
 }
 
+bool CameraController::discardFrames() {
+    if (!_initialized) return false;
+
+    // The queue can hold fb_count old frames, and one more may already be
+    // in flight when the sensor register changed. Capturing fb_count + 1
+    // frames leaves only frames started after the change.
+    const size_t count = _config.fb_count + 1;
+    for (size_t i = 0; i < count; ++i) {
+        camera_fb_t* fb = capture();
+        if (!fb) return false;
+        release(fb);
+    }
+    return true;
+}
+
 // ── Sensor settings setters ─────────────────────────────────────────────
 //
 // All setters delegate to the sensor_t callback table loaded by the
@@ -611,6 +626,11 @@ bool CameraController::setWhiteBalance(WhiteBalance mode) {
 bool CameraController::setAecMode(bool on) {
     if (!_sensor) return false;
     return _sensor->set_exposure_ctrl(_sensor, on ? 1 : 0) == 0;
+}
+
+bool CameraController::setAgcMode(bool on) {
+    if (!_sensor) return false;
+    return _sensor->set_gain_ctrl(_sensor, on ? 1 : 0) == 0;
 }
 
 bool CameraController::setAecValue(uint16_t value) {

@@ -227,12 +227,14 @@ void CameraBleModule::_saveExposureState() {
 
 void CameraBleModule::_restoreExposureState() {
     _cam.setAecMode(_savedAecOn);
+    _cam.setAgcMode(_savedAecOn);
     _cam.setAecValue(_savedShutter);
     _cam.setAgcGain(_savedGain);
 }
 
 void CameraBleModule::_applyFlashExposure() {
     _cam.setAecMode(false);
+    _cam.setAgcMode(false);
     _cam.setAecValue(_settings.flashShutter);
     _cam.setAgcGain(_settings.flashGain);
 }
@@ -451,6 +453,7 @@ void CameraBleModule::_parseSettingsString(const String& input) {
     _cam.setHFlip(_settings.hflip);
     _cam.setWhiteBalance(_settings.wb);
     _cam.setAecMode(_settings.aec);
+    _cam.setAgcMode(_settings.aec);
     _cam.setAecValue(_settings.shutter);
     _cam.setAgcGain(_settings.gain);
 }

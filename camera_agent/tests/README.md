@@ -8,7 +8,7 @@ agent calls and prints a PASS/FAIL line for each check.
 
 - An ESP32-S3 running the ApiHTTP firmware
 - The board and your computer on the same Wi-Fi
-- The board's address, e.g. `192.168.1.16`, from the serial log's
+- The board's address, e.g. `192.168.1.140`, from the serial log's
   `Wi-Fi connected:` line or from `GET /info`
 - Python 3.14+ with [uv](https://docs.astral.sh/uv/) (`brew install uv` on macOS)
 - The two local packages in `pyproject.toml` present on disk:
@@ -33,7 +33,7 @@ uv sync
 **2. Confirm the board answers**, using the address from its serial log:
 
 ```bash
-curl http://192.168.1.16/info
+curl http://192.168.1.140/info
 ```
 
 Success: one JSON object with `"id"` and `"ip"`. If this fails, fix the
@@ -42,13 +42,13 @@ network/firmware before running the check.
 **3. Run the check**, passing the same address:
 
 ```bash
-CAMERA_AGENT_HTTP_HOST=192.168.1.16 uv run python tests/live_check.py
+CAMERA_AGENT_HTTP_HOST=192.168.1.140 uv run python tests/live_check.py
 ```
 
 If you prefer an exported variable:
 
 ```bash
-export CAMERA_AGENT_HTTP_HOST=192.168.1.16
+export CAMERA_AGENT_HTTP_HOST=192.168.1.140
 uv run python tests/live_check.py
 ```
 
@@ -59,8 +59,8 @@ is `All checks passed.` or `N failed: ...`. Check the exit code with `echo $?`:
 Success:
 
 ```text
-Live check against http://192.168.1.16/
-PASS  info: id=CAM-4015F0 ip=192.168.1.16
+Live check against http://192.168.1.140/
+PASS  info: id=CAM-4015F0 ip=192.168.1.140
 PASS  capture: 2717 bytes at .../live.jpg
 PASS  flash capture: 2678 bytes
 PASS  gpio high: GPIO 40 set to 1
@@ -107,7 +107,7 @@ unused ([`HARDWARE.md`](../../firmware/device_drivers/HARDWARE.md)). If it is
 not free on yours, pick another exposed pin:
 
 ```bash
-CAMERA_AGENT_HTTP_HOST=192.168.1.16 \
+CAMERA_AGENT_HTTP_HOST=192.168.1.140 \
 CAMERA_AGENT_GPIO_TEST_PIN=<free-pin> \
 uv run python tests/live_check.py
 ```

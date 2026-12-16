@@ -1,14 +1,20 @@
 #include "DisplayController.h"
 
 DisplayController::DisplayController(uint8_t sda, uint8_t scl,
-                                     uint8_t addr, uint8_t height)
+                                     uint8_t addr, uint8_t height,
+                                     uint8_t lineHeight)
     : _sda(sda)
     , _scl(scl)
     , _addr(addr)
     , _width(128)
     , _height(height)
-    , _numLines(height / LINE_HEIGHT)
+    , _lineHeight(lineHeight ? lineHeight : LINE_HEIGHT)
+    , _numLines(1)
 {
+    _numLines = _height / _lineHeight;
+    if (_numLines == 0) _numLines = 1;
+    if (_numLines > MAX_LINES) _numLines = MAX_LINES;
+
     for (uint8_t i = 0; i < MAX_LINES; i++) {
         _queues[i]        = nullptr;
         _cache[i][0]      = '\0';
@@ -71,7 +77,7 @@ void DisplayController::begin() {
 }
 
 void DisplayController::setLine(uint8_t line, const char* fmt, ...) {
-    if (line >= _numLines || !_queues[line]) return;
+    if (line >= _numLines || !_queues[line] || !fmt) return;
 
     LineUpdate update;
     va_list args;
@@ -79,7 +85,17 @@ void DisplayController::setLine(uint8_t line, const char* fmt, ...) {
     vsnprintf(update.text, sizeof(update.text), fmt, args);
     va_end(args);
 
-    xQueueSend(_queues[line], &update, 0);
+    postLine(line, update.text, 0);
+}
+
+bool DisplayController::postLine(uint8_t line, const char* text, TickType_t timeout) {
+    if (line >= _numLines || !_queues[line] || !text) return false;
+
+    LineUpdate update;
+    strncpy(update.text, text, sizeof(update.text) - 1);
+    update.text[sizeof(update.text) - 1] = '\0';
+
+    return xQueueSend(_queues[line], &update, timeout) == pdTRUE;
 }
 
 bool DisplayController::processNext(TickType_t timeout) {
@@ -132,21 +148,21 @@ void DisplayController::_renderFrame() {
     for (uint8_t i = 0; i < _numLines; i++) {
         if (_cache[i][0] == '\0') continue;
 
-        int y       = i * LINE_HEIGHT;
+        int y       = i * _lineHeight;
         int16_t off = _scrollEnabled[i] ? _scrollOffset[i] : 0;
 
         // Set this line's font and compute its baseline.  U8g2's
         // baseline convention: glyphs extend upward by GetAscent()
         // and downward by GetDescent() (both positive).  Placing the
         // baseline at y + ascent aligns the glyph top with the line
-        // top, centering the font within LINE_HEIGHT.
+        // top, centering the font within the line height.
         u8g2_SetFont(&_u8g2, _fonts[i]);
         int16_t ascent   = u8g2_GetAscent(&_u8g2);
         int16_t baseline = y + ascent;
 
         // Clear the line area (draw black box)
         u8g2_SetDrawColor(&_u8g2, 0);
-        u8g2_DrawBox(&_u8g2, 0, y, _width, LINE_HEIGHT);
+        u8g2_DrawBox(&_u8g2, 0, y, _width, _lineHeight);
 
         // Draw text at the font-determined baseline
         u8g2_SetDrawColor(&_u8g2, 1);

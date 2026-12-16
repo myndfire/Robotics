@@ -97,9 +97,10 @@ No external dependencies — `esp_camera` is bundled with the `arduino-esp32` fr
 
 | Option | Type | Range | Default | Description |
 |---|---|---|---|---|
-| `setAecMode(on)` | `bool` | true / false | — | Auto-Exposure Control. When ON (default behavior of most presets), the sensor automatically adjusts exposure time and gain. When OFF, use `setAecValue()` and `setAgcGain()` for manual control. |
-| `setAecValue(value)` | `uint16_t` | 0 – 1200 | — | Manual exposure time in arbitrary sensor units (roughly shutter speed). Only effective when AEC is OFF. Higher = longer exposure, brighter image, more motion blur. |
-| `setAgcGain(gain)` | `uint8_t` | 0 – 30 | — | Manual analog gain. Only effective when AEC is OFF. Higher = brighter image but more noise. |
+| `setAecMode(on)` | `bool` | true / false | — | Auto-Exposure Control. When ON (default behavior of most presets), the sensor automatically adjusts exposure time. When OFF, use `setAecValue()` for manual exposure. Manual exposure also requires `setAgcMode(false)`, or auto-gain keeps overwriting the gain register. |
+| `setAgcMode(on)` | `bool` | true / false | — | Auto-Gain Control. The OV2640/OV3660 initialize with both AEC and AGC enabled; switching AEC off does not stop AGC. Turn both off before setting manual shutter and gain. |
+| `setAecValue(value)` | `uint16_t` | 0 – 1200 | — | Manual exposure time in arbitrary sensor units (roughly shutter speed). Only effective when AEC and AGC are OFF. Higher = longer exposure, brighter image, more motion blur. |
+| `setAgcGain(gain)` | `uint8_t` | 0 – 30 | — | Manual analog gain. Only effective when AEC and AGC are OFF. Higher = brighter image but more noise. |
 
 ## Usage
 
@@ -140,6 +141,8 @@ if (fb) {
     cam.release(fb);                // returns buffer to the pool
 }
 ```
+
+**Stale frames after a settings change**: with the default `CAMERA_GRAB_WHEN_EMPTY` grab mode the driver keeps up to `fb_count` frames queued, so the first captures after changing a sensor register can still show the old settings. `discardFrames()` captures and releases `fb_count + 1` frames, leaving only frames started after the change. Call it after applying settings that must be visible in the very next capture. Do not call it concurrently with another task capturing frames.
 
 ## FreeRTOS Integration
 

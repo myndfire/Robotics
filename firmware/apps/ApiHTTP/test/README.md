@@ -60,7 +60,7 @@ Substitute the address you found in step 2:
 
 ```bash
 cd firmware/apps/ApiHTTP/test
-./00-connect.sh http://192.168.1.16
+./00-connect.sh http://192.168.1.140
 ```
 
 Success: the last line reports `0 failed, 0 skipped`. If it does not, stop and
@@ -70,7 +70,7 @@ noise while the camera is unreachable.
 **4. Set the address once (optional)**
 
 ```bash
-export APIHTTP_BASE=http://192.168.1.16
+export APIHTTP_BASE=http://192.168.1.140
 ```
 
 Each script takes the address as its first argument, then `APIHTTP_BASE`, then
@@ -87,13 +87,21 @@ Success: `11 scripts passed, 0 failed, 3 skipped`. The skipped scripts are the
 destructive ones you opt into in step 6. The run ends with `90-factory-settings.sh`, so
 the camera is back on factory settings when it finishes.
 
+Before every test, `run_all.sh` runs `test_setup.sh`, which puts all fourteen
+camera settings back on their documented defaults. To run one test script on
+its own, do the same first so it starts from a known state:
+
+```bash
+./test_setup.sh http://192.168.1.140
+```
+
 **6. Opt into the destructive scripts**
 
 Use the same address here:
 
 ```bash
-APIHTTP_ALLOW_DESTRUCTIVE=1 ./60-identity.sh http://192.168.1.16
-APIHTTP_ALLOW_DESTRUCTIVE=1 ./70-admin.sh    http://192.168.1.16
+APIHTTP_ALLOW_DESTRUCTIVE=1 ./60-identity.sh http://192.168.1.140
+APIHTTP_ALLOW_DESTRUCTIVE=1 ./70-admin.sh    http://192.168.1.140
 ```
 
 Success: `45-settings-persist.sh`, `60-identity.sh` and `70-admin.sh` end with
@@ -149,6 +157,7 @@ failure reads like a sentence instead of a stack trace.
 
 | Script | Checks | Changes the camera |
 |---|---|---|
+| `test_setup.sh` | Reads the defaults from `/camera/params`, applies all fourteen settings, verifies the read-back | **resets all camera settings** |
 | `00-connect.sh` | Reachability, `X-Camera-Id`, `Cache-Control: no-store`, headers on a 404 | no |
 | `10-info.sh` | All thirteen `/info` fields, ranges, `ap_ip` is the fixed setup address, id matches the header, `uptime_ms` advances | no |
 | `15-portal.sh` | The five captive-portal probes redirect to the dashboard, `/` still HTML, unknown paths still 404 | no |
@@ -164,17 +173,49 @@ failure reads like a sentence instead of a stack trace.
 | `80-errors.sh` | 404 for unknown paths, wrong methods and deep paths | no |
 | `90-factory-settings.sh` | Every setting back to its factory value, and the params schema advertises the same values | **sets all settings** |
 
+`shutter/shutter.sh` is a standalone experiment, not part of `run_all.sh`. It
+turns AEC off, captures at shutter 100, 200 and 300, and saves
+`shutter-100.jpg`, `shutter-200.jpg` and `shutter-300.jpg` in `shutter/` with a
+brightness comparison. Run `./test_setup.sh <url>` first, then:
+
+```bash
+./shutter/shutter.sh http://192.168.1.140
+```
+
+`brightness/brightness.sh` is the same kind of standalone experiment for the
+`brightness` setting. It keeps manual exposure fixed, captures at brightness
+`-2`, `-1`, `0`, `1`, and `2`, and saves `brightness-*.jpg` in `brightness/`
+with a brightness comparison and its own README. Run `./test_setup.sh <url>`
+first, then:
+
+```bash
+./brightness/brightness.sh http://192.168.1.140
+```
+
+`flash_gain/flash_gain.sh` tests the flash exposure path: it pins all fourteen
+settings with only `flash_gain` varying (`0` through `30`), turns the flash on
+for each capture, saves `flash-gain-*.jpg` in `flash_gain/`, and prints the
+same comparison table. Run `./test_setup.sh <url>` first, then:
+
+```bash
+./flash_gain/flash_gain.sh http://192.168.1.140
+```
+
+Each standalone experiment sends and verifies all fourteen settings explicitly,
+so it does not depend on values left by an earlier test, and its README lists
+the exact fixed values and the one variable it changes.
+
 `90-factory-settings.sh` runs last, so a full suite leaves the camera on its documented
 defaults. Run it on its own any time a previous session left odd values:
 
 ```bash
-./90-factory-settings.sh http://192.168.1.16
+./90-factory-settings.sh http://192.168.1.140
 ```
 
 Run one script alone when you are chasing a single failure:
 
 ```bash
-./20-capture.sh http://192.168.1.16
+./20-capture.sh http://192.168.1.140
 ```
 
 ## When nothing answers
@@ -199,7 +240,7 @@ keeps trying for about ten seconds, which covers a reboot.
 which device holds the address:
 
 ```bash
-arp -an | grep 192.168.1.16
+arp -an | grep 192.168.1.140
 ```
 
 The camera's MAC (Media Access Control) address ends with the id suffix, so
@@ -235,17 +276,17 @@ you opt in, because they reboot the board or change its name:
 
 ```bash
 # Prove a settings change survives a reboot
-APIHTTP_ALLOW_DESTRUCTIVE=1 ./45-settings-persist.sh http://192.168.1.16
+APIHTTP_ALLOW_DESTRUCTIVE=1 ./45-settings-persist.sh http://192.168.1.140
 
 # Rename the camera and change it back
-APIHTTP_ALLOW_DESTRUCTIVE=1 ./60-identity.sh http://192.168.1.16
+APIHTTP_ALLOW_DESTRUCTIVE=1 ./60-identity.sh http://192.168.1.140
 
 # Reboot, then confirm it comes back
-APIHTTP_ALLOW_DESTRUCTIVE=1 ./70-admin.sh http://192.168.1.16
+APIHTTP_ALLOW_DESTRUCTIVE=1 ./70-admin.sh http://192.168.1.140
 
 # Also erase the Wi-Fi credentials; the board restarts into the setup portal
 APIHTTP_ALLOW_DESTRUCTIVE=1 APIHTTP_ALLOW_WIFI_RESET=1 \
-    ./70-admin.sh http://192.168.1.16
+    ./70-admin.sh http://192.168.1.140
 ```
 
 Do not set `APIHTTP_ALLOW_WIFI_RESET=1` casually. It erases the saved Wi-Fi

@@ -96,7 +96,7 @@ reset, so the log shows the boot. You should see:
 
 ```text
 ApiHTTP booting as CAM-4015F0
-Wi-Fi connected: 192.168.1.16
+Wi-Fi connected: 192.168.1.140
 ApiHTTP ready
 Camera ready
 ```
@@ -133,7 +133,7 @@ Edit `.env`:
 
 ```bash
 CAMERA_AGENT_TRANSPORT=http
-CAMERA_AGENT_HTTP_HOST=192.168.1.16      # the address printed at boot
+CAMERA_AGENT_HTTP_HOST=192.168.1.140      # the address printed at boot
 
 CAMERA_AGENT_PROVIDER=ollama
 CAMERA_AGENT_MODEL=qwen3.5:9b-mlx
@@ -208,7 +208,7 @@ argument mapping is in [`README.ApiHTTP.md`](README.ApiHTTP.md#tools).
 | Variable | Default | Description |
 |---|---|---|
 | `CAMERA_AGENT_TRANSPORT` | `http` | `http` (ApiHTTP over Wi-Fi) or `ble` (ApiBLE, optional) |
-| `CAMERA_AGENT_HTTP_HOST` | — | Camera address, e.g. `192.168.1.16`. Required for HTTP |
+| `CAMERA_AGENT_HTTP_HOST` | — | Camera address, e.g. `192.168.1.140`. Required for HTTP |
 | `CAMERA_AGENT_HTTP_PORT` | `80` | HTTP port |
 | `CAMERA_AGENT_HTTP_TIMEOUT` | `5` | Per-request timeout in seconds |
 | `CAMERA_AGENT_CAMERA_ID` | — | Optional `expected_id` check; a different camera raises an error |
@@ -216,7 +216,9 @@ argument mapping is in [`README.ApiHTTP.md`](README.ApiHTTP.md#tools).
 | `CAMERA_AGENT_MODEL` | `qwen3.5:9b-mlx` | Text model for conversation and tool calling |
 | `CAMERA_AGENT_BASE_URL` | `http://localhost:11434/v1` | OpenAI-compatible endpoint |
 | `CAMERA_AGENT_API_KEY` | `ollama` | Any non-empty value; Ollama ignores it |
+| `CAMERA_AGENT_THINKING_LEVEL` | `low` | Thinking/reasoning level for the main model (`minimal`/`low`/`medium`/`high`/`xhigh`, `false` to disable) |
 | `CAMERA_AGENT_VISION_MODEL` | `gemma4:e4b-mlx` | Vision model for image description |
+| `CAMERA_AGENT_VISION_THINKING_LEVEL` | falls back to `CAMERA_AGENT_THINKING_LEVEL` | Optional thinking level override for the vision model |
 | `CAMERA_AGENT_VISION_PROVIDER` | falls back to `CAMERA_AGENT_PROVIDER` | Optional provider override for vision |
 | `CAMERA_AGENT_VISION_BASE_URL` | falls back to `CAMERA_AGENT_BASE_URL` | Optional endpoint override for vision |
 | `CAMERA_AGENT_VISION_API_KEY` | falls back to `CAMERA_AGENT_API_KEY` | Optional key override for vision |
@@ -287,7 +289,7 @@ expose both and let the model choose.
 
 ```bash
 cd camera_agent
-CAMERA_AGENT_HTTP_HOST=192.168.1.16 uv run python tests/live_check.py
+CAMERA_AGENT_HTTP_HOST=192.168.1.140 uv run python tests/live_check.py
 ```
 
 One plain script, no framework: it captures a normal and a flash photo, drives

@@ -44,6 +44,7 @@ _DEFAULT_MODEL = "qwen3.5:9b-mlx"
 _DEFAULT_VISION_MODEL = "gemma4:e4b-mlx"
 _DEFAULT_BASE_URL = "http://localhost:11434/v1"
 _DEFAULT_API_KEY = "ollama"   # Ollama ignores it; the SDK wants it non-empty
+_DEFAULT_THINKING_LEVEL = "low"
 
 
 def resolve_provider() -> str:
@@ -64,6 +65,13 @@ def resolve_base_url() -> str:
 def resolve_api_key() -> str:
     """API key for the endpoint; Ollama accepts any non-empty value."""
     return os.getenv("CAMERA_AGENT_API_KEY") or _DEFAULT_API_KEY
+
+
+def resolve_thinking_level() -> str:
+    """Reasoning/thinking effort for the conversational model (default: low)."""
+    return (
+        os.getenv("CAMERA_AGENT_THINKING_LEVEL") or _DEFAULT_THINKING_LEVEL
+    ).strip() or _DEFAULT_THINKING_LEVEL
 
 
 def _transport(explicit: str | None) -> str:
@@ -207,6 +215,7 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
         CAMERA_AGENT_PROVIDER/MODEL/BASE_URL/API_KEY/TEMPERATURE — LLM settings
                                       (defaults: ollama, qwen3.5:9b-mlx,
                                       http://localhost:11434/v1)
+        CAMERA_AGENT_THINKING_LEVEL — thinking level (default: low)
         CAMERA_AGENT_GPIO_DEVICES   — named GPIO devices (JSON)
     """
     mode = _transport(transport)
@@ -216,6 +225,7 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
     base_url = resolve_base_url()
     api_key = resolve_api_key()
     temperature = float(os.getenv("CAMERA_AGENT_TEMPERATURE", "0"))
+    thinking = resolve_thinking_level()
 
     if mode == "http":
         from camera_agent.http import HttpDevice
@@ -315,6 +325,7 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
         .with_model_settings({
             "temperature": temperature,
             "parallel_tool_calls": False,
+            "thinking": thinking,
         })
         .with_tools(ToolRegistry().add_many(*tools))
         .with_prompts(StaticPrompts(system_prompt))

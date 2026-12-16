@@ -1,6 +1,6 @@
 # DisplayController
 
-SSD1306 OLED display wrapper over the U8g2 library. Provides a thread-safe, queue-based, multi-producer 4-line (128×32) or 8-line (128×64) text display. Each line is an independent FreeRTOS message queue, allowing different tasks to safely call `setLine()` without mutual exclusion. Uses U8g2 full-buffer mode for flicker-free rendering.
+SSD1306 OLED display wrapper over the U8g2 library. Provides a thread-safe, queue-based, multi-producer text display: by default 4-line (128×32) or 8-line (128×64), or fewer taller lines when a larger `lineHeight` is passed. Each line is an independent FreeRTOS message queue, allowing different tasks to safely call `setLine()` without mutual exclusion. Uses U8g2 full-buffer mode for flicker-free rendering.
 
 ## What it contains
 
@@ -47,7 +47,8 @@ Default I2C address: `0x3C` (most SSD1306 modules). Some modules use `0x3D`.
 | `sda` | `uint8_t` | Any GPIO | _required_ | I2C data pin. Typically GPIO 41 on DevKitC-1. |
 | `scl` | `uint8_t` | Any GPIO | _required_ | I2C clock pin. Typically GPIO 42 on DevKitC-1. |
 | `addr` | `uint8_t` | Any I2C address | `0x3C` | I2C address of the SSD1306. Most modules use 0x3C; some use 0x3D. Check your module's datasheet or run an I2C scanner. |
-| `height` | `uint8_t` | 32 or 64 | 32 | Display height in pixels. **32 = 4 lines** (128×32 display), **64 = 8 lines** (128×64 display). Determines the number of available text lines via `getNumLines()`. |
+| `height` | `uint8_t` | 32 or 64 | 32 | Display height in pixels. |
+| `lineHeight` | `uint8_t` | 8 – 32, must divide the height | 8 | Pixels per text line. Default 8 gives 4 lines on 128×32 and 8 on 128×64. Use 16 for fewer but taller lines that fit a larger font (2 lines on 128×32, 4 on 128×64). |
 
 ### Per-Line Configuration
 
@@ -55,14 +56,15 @@ Default I2C address: `0x3C` (most SSD1306 modules). Some modules use `0x3D`.
 |---|---|---|---|---|
 | `setScrollEnabled(line, enabled)` | `uint8_t`, `bool` | 0 – (getNumLines()-1), true/false | false | Enable/disable horizontal marquee scrolling for text wider than the display. When enabled, text scrolls left by `scrollOffset` pixels per step. |
 | `setScrollSpeed(line, msPerStep)` | `uint8_t`, `uint16_t` | 0 – (getNumLines()-1), 50–2000 typical | 250 ms | Scroll step interval in milliseconds. Lower = faster scrolling. Values below 50 may be too fast to read. Values above 2000 are very slow. Scroll is disabled by default — no speed is used until `setScrollEnabled` is called. |
-| `setFont(line, font)` | `uint8_t`, `const uint8_t*` | 0 – (getNumLines()-1), U8g2 font pointer | `u8g2_font_5x7_tf` | Set the U8g2 font for a specific line. Different lines can use different fonts. Fonts taller than LINE_HEIGHT (8 pixels) will be clipped. Common options: `u8g2_font_5x7_tf` (default, ~7px), `u8g2_font_5x8_tf` (~8px), `u8g2_font_6x10_tf` (~10px, clipped), `u8g2_font_t0_12b_tf` (12px). |
+| `setFont(line, font)` | `uint8_t`, `const uint8_t*` | 0 – (getNumLines()-1), U8g2 font pointer | `u8g2_font_5x7_tf` | Set the U8g2 font for a specific line. Different lines can use different fonts. Fonts taller than the configured `lineHeight` will be clipped. Common options: `u8g2_font_5x7_tf` (default, ~7px), `u8g2_font_5x8_tf` (~8px), `u8g2_font_6x10_tf` (~10px, needs lineHeight 16), `u8g2_font_7x13B_tr` (13px bold, needs lineHeight 16). |
+| `postLine(line, text, timeout)` | `uint8_t`, `const char*`, `TickType_t` | 0 – (getNumLines()-1), any string, ticks | timeout 0 | Post an already-formatted string to the line's own queue. Unlike `setLine()`, it returns `true` when queued and can wait up to `timeout` ticks if the queue is full; `DisplayService` uses a short timeout for style changes. |
 
 ### Internal Constants
 
 | Constant | Value | Description |
 |---|---|---|
 | `MAX_LINES` | 8 | Maximum supported lines (matches 128×64 display) |
-| `LINE_HEIGHT` | 8 | Pixel height allocated per text line |
+| `LINE_HEIGHT` | 8 | Default pixel height per text line (overridable per instance) |
 | `TEXT_BUFFER_SIZE` | 96 | Max characters per line (fit for 128px width at 5px font) |
 | `QUEUE_SIZE` | 2 | Depth of each per-line FreeRTOS queue |
 | `DEFAULT_SCROLL_SPEED` | 250 | Default scroll step interval in milliseconds |
@@ -72,7 +74,8 @@ Default I2C address: `0x3C` (most SSD1306 modules). Some modules use `0x3D`.
 
 | Method | Returns | Description |
 |---|---|---|
-| `getNumLines()` | `uint8_t` | Number of available lines: 4 for 128×32, 8 for 128×64 |
+| `getNumLines()` | `uint8_t` | Number of available lines (`height / lineHeight`, at least 1) |
+| `getLineHeight()` | `uint8_t` | Pixels per line (default 8, or the constructor value) |
 | `getHeight()` | `uint8_t` | Display height in pixels (32 or 64) |
 | `getWidth()` | `uint8_t` | Display width in pixels (128) |
 | `getScrollEnabled(line)` | `bool` | Whether scrolling is enabled for a line |

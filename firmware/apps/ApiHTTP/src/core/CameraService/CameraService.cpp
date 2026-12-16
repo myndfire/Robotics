@@ -70,6 +70,9 @@ CameraService::Frame CameraService::acquire(bool flash, uint32_t timeoutMs) {
     if (oneShotFlash) {
         _camera.flashOn();
         vTaskDelay(pdMS_TO_TICKS(FLASH_WARMUP_MS));
+        // Buffered frames were captured before the LED was lit; only the
+        // flush makes the next capture() take a lit frame.
+        _camera.discardFrames();
     }
 
     camera_fb_t* fb = _camera.capture();
@@ -104,10 +107,12 @@ bool CameraService::applySettings(const CameraSettings& settings) {
     if (!_camera.setVFlip(wanted.vflip))               ok = false;
     if (!_camera.setHFlip(wanted.hflip))               ok = false;
     if (!_camera.setWhiteBalance(wanted.wb))           ok = false;
-    // Manual exposure. These setters also accept values while AEC is on; the
-    // sensor ignores them until AEC is switched off, which is what a client
-    // configuring flash brightness intends.
+    // Manual exposure. The OV2640/OV3660 keep AEC and AGC separate, so aec off
+    // must disable both auto loops or automatic gain overwrites the manual
+    // gain. These setters also accept values while AEC is on; the sensor
+    // ignores them until AEC is switched off.
     if (!_camera.setAecMode(wanted.aec))               ok = false;
+    if (!_camera.setAgcMode(wanted.aec))               ok = false;
     if (!_camera.setAecValue(wanted.shutter))          ok = false;
     if (!_camera.setAgcGain(wanted.gain))              ok = false;
 
@@ -116,6 +121,10 @@ bool CameraService::applySettings(const CameraSettings& settings) {
     // just applied; otherwise they would silently stay at their old values.
     _settings = wanted;
     _settings = _readFromDriver();
+
+    // The driver queues frames captured before this call; drop them so the
+    // next capture reflects the settings just applied.
+    _camera.discardFrames();
     return ok;
 }
 
@@ -132,14 +141,18 @@ bool CameraService::setFlash(bool on, uint32_t timeoutMs) {
         _savedGain    = _settings.gain;
 
         _camera.setAecMode(false);
+        _camera.setAgcMode(false);
         _camera.setAecValue(_settings.flashShutter);
         _camera.setAgcGain(_settings.flashGain);
         _camera.flashOn();
+        _camera.discardFrames();
     } else {
         _camera.flashOff();
         _camera.setAecMode(_savedAec);
+        _camera.setAgcMode(_savedAec);
         _camera.setAecValue(_savedShutter);
         _camera.setAgcGain(_savedGain);
+        _camera.discardFrames();
     }
 
     _flashOn = on;

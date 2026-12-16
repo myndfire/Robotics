@@ -43,6 +43,23 @@ for script in "$DIR"/[0-9][0-9]-*.sh; do
     esac
 
     echo "── $name ──"
+
+    # Every test starts from the documented default camera settings.
+    setup_out="$("$DIR/test_setup.sh" "$BASE" 2>&1)"
+    setup_code=$?
+    if [ "$setup_code" -ne 0 ]; then
+        printf '%s\n' "$setup_out"
+        echo "  setup failed (exit $setup_code); test not run"
+        echo
+        TOTAL_FAIL=$((TOTAL_FAIL + 1))
+        line="FAIL  setup exit $setup_code"
+        FAILED_SCRIPTS="$FAILED_SCRIPTS $name"
+        printf -v row '%-22s %s\n' "$name" "$line"
+        LINES="$LINES$row"
+        echo "$name: $line"
+        continue
+    fi
+
     "$script" "$BASE"
     code=$?
     echo

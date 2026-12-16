@@ -1,0 +1,11 @@
+{
+    "name": "DisplayService",
+    "version": "1.0.0",
+    "description": "Four-line OLED text service over DisplayController. Each line is a handle whose text is posted to that line's own queue; font, visibility and scroll are controlled per line.",
+    "authors": [{ "name": "MoistureMonitorAgent" }],
+    "frameworks": ["arduino"],
+    "platforms": ["espressif32"],
+    "dependencies": {
+        "olikraus/U8g2": "*"
+    }
+}

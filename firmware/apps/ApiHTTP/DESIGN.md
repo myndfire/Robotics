@@ -377,6 +377,14 @@ or a DHCP reservation is the only way in.
   release, and the first that accepts the Python 3.14/3.15 that Homebrew's
   PlatformIO runs on. Older `55.03.x` releases stop at Python 3.13, which is
   why the whole repository moved to this pin.
+- The OLED is drawn by the shared `firmware/services/DisplayService`: four
+  lines, each line text posted to its own queue in `DisplayController`, with
+  per-line font, visibility and scroll. ApiHTTP's app-local
+  `src/display/WifiDisplay` decides which lines show the title, station
+  address and setup AP and persists the address in NVS `net/ip` through the
+  platform `StorageService`. The app pushes the address (`showStation` on
+  connect, `showSetupAp` when the AP is ready) from `loop()`, so nothing reads
+  the Wi-Fi stack from the display task; main reserves GPIO 41/42.
 - The settings schema is not defined here. `firmware/services/CameraSettings`
   owns the fourteen keys, their ranges, defaults and codecs, and ApiBLE links
   the same library. The HTTP layer only chooses JSON as its encoding and maps

@@ -129,7 +129,7 @@ reboot. Three places show the current address:
 
 | Where | What you see |
 |---|---|
-| The serial log at boot | `Wi-Fi connected: 192.168.1.16` |
+| The serial log at boot | `Wi-Fi connected: 192.168.1.140` |
 | The router's list of connected devices | an entry named `cam-xxxxxx` |
 | The setup network | join `CAM-xxxxxx-Setup` and open `http://192.168.4.1/info` |
 

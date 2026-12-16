@@ -146,7 +146,7 @@ it. Three places show the address:
 
 | Where to look | What you see |
 |---|---|
-| The serial log at boot | `Wi-Fi connected: 192.168.1.16` |
+| The serial log at boot | `Wi-Fi connected: 192.168.1.140` |
 | The router's DHCP client list | the entry named `cam-a1b2c3` |
 | `http://192.168.4.1/info` on the setup network | the `ip` field |
 

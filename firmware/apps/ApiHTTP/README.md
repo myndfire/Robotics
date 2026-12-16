@@ -20,6 +20,7 @@ lives in [`API.md`](API.md), and the internal design in [`DESIGN.md`](DESIGN.md)
 | nulllaborg ESP32-S3-CAM | The board this app targets. It has the camera and PSRAM built in. |
 | USB-C **data** cable | A charge-only cable gives no serial port, so you cannot flash or watch the log. |
 | A 2.4 GHz Wi-Fi network | The ESP32-S3 radio has no 5 GHz support, so a 5 GHz-only network never connects. |
+| SSD1306 OLED (optional) | 0.96" 128×64 on SDA 41 / SCL 42, address 0x3C. Shows the camera's IP address. 128×32 also works. |
 
 You also need [PlatformIO](https://platformio.org/), a build tool that compiles
 and flashes ESP32 firmware. Install it once:
@@ -169,7 +170,7 @@ The board shows its address in three places:
 
 | Where to look | What you see |
 |---|---|
-| The serial log at boot | `Wi-Fi connected: 192.168.1.16` |
+| The serial log at boot | `Wi-Fi connected: 192.168.1.140` |
 | The router's DHCP client list | an entry named `cam-xxxxxx` |
 | `http://192.168.4.1/info` on the setup network | the `ip` field |
 
@@ -188,7 +189,7 @@ Success: a JSON reply whose `ip` field is the camera's address on the site
 network:
 
 ```json
-{"id":"CAM-4015F0","ip":"192.168.1.16","ap_ip":"192.168.4.1", ...}
+{"id":"CAM-4015F0","ip":"192.168.1.140","ap_ip":"192.168.4.1", ...}
 ```
 
 `192.168.4.1` is fixed, so it is the same at every site. That is the point: it
@@ -211,6 +212,53 @@ If your router allows it, you can remove the guessing entirely. This is a
 Success: the address survives reboots and lease expiry.
 
 This is a router setting, so you must repeat it at each site.
+
+## OLED display (optional)
+
+Wire an SSD1306 OLED to the board and it shows the camera's address, so you do
+not need the serial log or the router's client list to find it.
+
+| Panel pin | ESP32-S3 |
+|---|---|
+| VCC | 3V3 |
+| GND | GND |
+| SDA | GPIO 41 |
+| SCL | GPIO 42 |
+
+The firmware is configured for the common **0.96" 128×64 SSD1306** at address
+`0x3C`. The screen always has four lines; this app uses three of them. Text
+uses proportional Helvetica in 16 px lines (14 px bold address, 10 px
+bold title/AP), so it does not have the blocky look of the 5×7 demo fonts:
+
+```
+Wi-Fi IP
+192.168.1.140
+AP 192.168.4.1
+(line 3 is blank)
+```
+
+- **At boot** it shows the last address saved in NVS (namespace `net`, key
+  `ip`), even before Wi-Fi is up. With no saved address it reads `no Wi-Fi`.
+- **After Wi-Fi connects** it switches to the live station address and saves
+  it, so the next boot can show it immediately. It writes NVS only when the
+  address changes.
+- **The third line** is the setup access point address, `192.168.4.1`.
+- GPIO 41 and 42 are reserved by the display: a GPIO command for them answers
+  `pin_reserved`.
+
+Different wiring, address, or a 128×32 panel: change the constructor in
+[`src/main.cpp`](src/main.cpp):
+
+```cpp
+DisplayService display(41, 42, 0x3C, 64);   // 0.96" 128x64, the default here
+DisplayService display(41, 42, 0x3C, 32);   // 128x32 (four 8 px lines)
+```
+
+The screen is drawn by the shared `firmware/services/DisplayService` (four
+lines, one queue per line, built on `DisplayController`). ApiHTTP's own
+`src/display/WifiDisplay` is the small Wi-Fi policy layer on top: it picks the
+lines for the title, station address and setup AP, and saves the last address
+in NVS (`net`/`ip`) through the platform `StorageService` only when it changes.
 
 ## Everyday use
 
@@ -374,7 +422,7 @@ monitored. Keep a list of the IDs: the IDs are stable, the addresses are not.
   address. Removes the guessing, but must be set at each site.
 - **Hostname** — the camera's readable name on the network, `cam-a1b2c3`.
 - **IP address** — the number a device uses on a network, for example
-  `192.168.1.16`. It is assigned per network, so it can change.
+  `192.168.1.140`. It is assigned per network, so it can change.
 - **JPEG** — the compressed image format the camera produces. A file starts with
   `FF D8` and ends with `FF D9`.
 - **MAC address** — a fixed hardware address burned into the Wi-Fi chip. The

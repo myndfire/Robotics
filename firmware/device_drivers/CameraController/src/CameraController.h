@@ -213,6 +213,17 @@ public:
      */
     void release(camera_fb_t* fb);
 
+    /*
+     * Drop queued frames and wait for fresh ones after a sensor change.
+     *
+     * With CAMERA_GRAB_WHEN_EMPTY the driver keeps up to fb_count frames
+     * queued, so the first captures after a settings write would return
+     * frames captured under the old settings.  Captures and releases
+     * fb_count + 1 frames so the next capture() returns a post-change one.
+     * Returns false if a frame could not be captured.
+     */
+    bool discardFrames();
+
     // ── Sensor settings setters ──────────────────────────────────
 
     bool setFrameSize(FrameSize size);
@@ -225,6 +236,7 @@ public:
     bool setHFlip(bool on);
     bool setWhiteBalance(WhiteBalance mode);
     bool setAecMode(bool on);                // auto-exposure on/off
+    bool setAgcMode(bool on);                // auto-gain on/off
     bool setAecValue(uint16_t value);        // manual exposure 0-1200 (shutter speed)
     bool setAgcGain(uint8_t gain);           // manual gain 0-30
     void setXCLKFreq(XCLKFreq freq);        // call BEFORE begin()

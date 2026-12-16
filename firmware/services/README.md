@@ -18,6 +18,7 @@ link only the services they need.
 | [MoistureMonitor](MoistureMonitor/) | MoistureSensorController, DisplayController, StorageController | `MoistureMonitorDemo`, `MoisturePump` | Soil moisture monitoring with DRY/WET/OK status, FreeRTOS tasks, NVS calibration. |
 | [TimedCycleController](TimedCycleController/) | RelayController, DisplayController, StorageController | `TimedCycleControllerDemo`, `MoisturePump` | Duty-cycle pump and solenoid control with NVS-saved on/off durations and OLED countdowns. |
 | [StatusDashboard](StatusDashboard/) | DisplayController, WiFi | `StatusDashboardDemo`, `StatusPanel` | Scrolling OLED telemetry: uptime, heap, PSRAM, WiFi signal, SDK version. |
+| [DisplayService](DisplayService/) | DisplayController | `ApiHTTP` | Four-line OLED screen: each line is a handle with text posted to its own queue, plus per-line font, visibility and scrolling. |
 | [GpioCommand](GpioCommand/) | GpioController | `ApiHTTP`, `ApiBLE` | The HC00 JSON command vocabulary (`gpio.set/get/set_mode/set_timed/state`), shared so the BLE and HTTP GPIO APIs accept identical commands and errors. |
 | [CameraSettings](CameraSettings/) | CameraController, StorageController | `ApiHTTP`, `ApiBLE` | The one camera settings schema: keys, ranges, defaults, JSON and text codecs, the params document, and NVS persistence. Keeps the HTTP and BLE camera APIs identical. |
 

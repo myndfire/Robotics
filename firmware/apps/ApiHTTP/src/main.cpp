@@ -30,6 +30,8 @@
 #include "core/WifiStation/WifiStation.h"
 #include "http/HttpApi/HttpApi.h"
 #include <CameraSettingsStore.h>
+#include <DisplayService.h>
+#include "display/WifiDisplay.h"
 #include <GpioController.h>
 #include <GpioScheduler.h>
 #include "persistence/DeviceIdentityStore/DeviceIdentityStore.h"
@@ -67,6 +69,12 @@ static void waitForStationMac() {
 
 GpioScheduler            gpioScheduler;
 GpioController           gpio;
+
+// 0.96" 128x64 SSD1306 (SSD1306, addr 0x3C) on SDA 41 / SCL 42. Change the
+// pins or height here if your panel is wired differently; the service always
+// shows four lines (16 px each on 128x64, 8 px each on 128x32).
+DisplayService           display(41, 42, 0x3C, 64);
+app::WifiDisplay         wifiDisplay(display);
 app::DeviceIdentityStore identityStore;
 app::DeviceIdentity      identity;
 app::WifiStation         wifi;
@@ -94,11 +102,20 @@ void setup() {                       // global: Arduino looks for ::setup
 
     Serial.printf("ApiHTTP booting as %s\n", identity.id().c_str());
 
+    // Before Wi-Fi: show the address saved on the previous boot, so the panel
+    // is useful even when the network is not reachable yet.
+    if (!display.begin()) {
+        Serial.println("WARNING: display service failed; the OLED stays blank");
+    } else if (!wifiDisplay.begin()) {
+        Serial.println("WARNING: Wi-Fi display NVS unavailable; stored IP not loaded");
+    }
+
     if (!wifi.begin(identity.id(), identity.hostname())) {
         Serial.println("WARNING: no Wi-Fi connection; the stored network may be gone");
         Serial.println("         join the setup network to enter it again");
     } else {
         Serial.printf("Wi-Fi connected: %s\n", wifi.ip().c_str());
+        wifiDisplay.showStation(wifi.ip());
     }
 
     if (!cameraStore.begin()) {
@@ -116,6 +133,9 @@ void setup() {                       // global: Arduino looks for ::setup
         for (uint8_t i = 0; i < count; ++i) {
             gpio.reservePin(static_cast<uint8_t>(pins[i]));
         }
+        // The display owns its I2C lines; GPIO commands must not steal them.
+        gpio.reservePin(display.sdaPin());
+        gpio.reservePin(display.sclPin());
     }
     if (!gpio.begin(&gpioScheduler)) {
         Serial.println("WARNING: GPIO controller failed; /gpio will answer errors");
@@ -132,6 +152,7 @@ void setup() {                       // global: Arduino looks for ::setup
 
     Serial.println("ApiHTTP ready");
     if (wifi.apReady()) {
+        wifiDisplay.showSetupAp(wifi.apIp());
         Serial.printf("  setup:     http://%s/  (network %s%s, password %s)\n",
                       wifi.apIp().c_str(), identity.id().c_str(),
                       app::WifiStation::SETUP_AP_SUFFIX,
@@ -158,6 +179,7 @@ void loop() {                        // global: Arduino looks for ::loop
     switch (wifi.service()) {
         case app::NetEvent::Connected:
             Serial.printf("Wi-Fi reconnected: %s\n", wifi.ip().c_str());
+            wifiDisplay.showStation(wifi.ip());
             break;
         case app::NetEvent::Disconnected:
             Serial.println("Wi-Fi disconnected; retrying");

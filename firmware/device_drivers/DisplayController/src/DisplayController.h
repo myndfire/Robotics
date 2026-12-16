@@ -32,13 +32,19 @@ class DisplayController {
 public:
     DisplayController(uint8_t sda, uint8_t scl,
                       uint8_t addr = 0x3C,
-                      uint8_t height = 32);
+                      uint8_t height = 32,
+                      uint8_t lineHeight = LINE_HEIGHT);
     ~DisplayController();
 
     void begin();
 
     void setLine(uint8_t line, const char* fmt, ...)
         __attribute__((format(printf, 3, 4)));
+
+    // Post an already-formatted string to the line's own queue.  Waits up to
+    // timeout ticks when the queue is full and returns true when it was
+    // queued.  setLine() uses timeout 0 for backwards compatibility.
+    bool postLine(uint8_t line, const char* text, TickType_t timeout = 0);
 
     bool processNext(TickType_t timeout = portMAX_DELAY);
 
@@ -51,7 +57,7 @@ public:
     // ── Per-line font ────────────────────────────────────────────
     // Each line can use a different U8g2 font.  The default for all
     // lines is u8g2_font_5x7_tf.  Larger fonts will be clipped to
-    // the line height (LINE_HEIGHT pixels); choose fonts that fit.
+    // the configured line height; choose fonts that fit.
     //
     // Common font references (all proportional, transparent bg):
     //   u8g2_font_5x7_tf     ~7 px  (default)
@@ -65,6 +71,7 @@ public:
     // ── Layout queries ────────────────────────────────────────────
 
     uint8_t       getNumLines()   const { return _numLines; }
+    uint8_t       getLineHeight() const { return _lineHeight; }
     uint8_t       getHeight()     const { return _height; }
     uint8_t       getWidth()      const { return _width; }
 
@@ -87,6 +94,7 @@ private:
     uint8_t _addr;
     uint8_t _width;
     uint8_t _height;
+    uint8_t _lineHeight;
     uint8_t _numLines;
 
     QueueHandle_t    _queues[MAX_LINES];

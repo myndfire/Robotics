@@ -32,10 +32,30 @@ def _print_response(text: str) -> None:
     print(f"\033[96m{text}\033[0m")
 
 
-def _print_error(exc: Exception) -> None:
-    """Print an actionable message when the model server is unreachable."""
+def _print_error(exc: Exception, transport: str = "http") -> None:
+    """Print an actionable message when a server or the camera is unreachable."""
     detail = str(exc)
     lowered = detail.lower()
+    if transport == "http" and "retries exhausted" in lowered and any(
+        phrase in lowered
+        for phrase in (
+            "all connection attempts failed",
+            "connection error",
+            "connection refused",
+            "connecterror",
+            "timed out",
+        )
+    ):
+        host = os.getenv("CAMERA_AGENT_HTTP_HOST", "<unset>")
+        port = os.getenv("CAMERA_AGENT_HTTP_PORT", "80")
+        print(
+            f"Error: could not reach the camera at http://{host}:{port}.\n"
+            "  Check that the board is powered and on the same Wi-Fi network,\n"
+            "  and that CAMERA_AGENT_HTTP_HOST is still its current address\n"
+            "  (DHCP may reassign it).\n"
+            f"  Try: curl http://{host}:{port}/info"
+        )
+        return
     if (
         "connection error" in lowered
         or "connection refused" in lowered
@@ -89,7 +109,7 @@ async def main():
                 )
                 _print_response(result.output)
             except Exception as e:
-                _print_error(e)
+                _print_error(e, transport)
     finally:
         try:
             await session.close()

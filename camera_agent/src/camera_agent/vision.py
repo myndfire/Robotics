@@ -27,6 +27,7 @@ from agent_harness.prompts import StaticPrompts
 _DEFAULT_MODEL = "gemma4:e4b-mlx"
 _DEFAULT_PROVIDER = "ollama"
 _DEFAULT_BASE_URL = "http://localhost:11434/v1"
+_DEFAULT_THINKING_LEVEL = "low"
 
 _DEFAULT_PROMPT = (
     "Describe what you see in this image. Be specific and factual. "
@@ -85,6 +86,20 @@ def resolve_api_key() -> str | None:
     )
 
 
+def resolve_thinking_level() -> str:
+    """Resolve the thinking level for the vision model.
+
+    Returns:
+        str: CAMERA_AGENT_VISION_THINKING_LEVEL, falling back to
+        CAMERA_AGENT_THINKING_LEVEL, then "low".
+    """
+    return (
+        os.getenv("CAMERA_AGENT_VISION_THINKING_LEVEL")
+        or os.getenv("CAMERA_AGENT_THINKING_LEVEL")
+        or _DEFAULT_THINKING_LEVEL
+    ).strip() or _DEFAULT_THINKING_LEVEL
+
+
 @dataclass
 class VisionResult:
     """Outcome of a vision model request.
@@ -127,6 +142,7 @@ def create_vision_agent() -> ManagedAgent:
                 api_key=resolve_api_key(),
             )
         )
+        .with_model_settings({"thinking": resolve_thinking_level()})
         .with_prompts(
             StaticPrompts(
                 "Describe the image factually. Say if unclear."
