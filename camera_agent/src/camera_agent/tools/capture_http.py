@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import os
 from pathlib import Path
+from typing import Any
 
 from pydantic_ai import RunContext
 
@@ -31,6 +32,23 @@ from camera_agent.tools._debug import log_tool_call
 DEFAULT_AEC = os.getenv("CAMERA_AGENT_AEC", "off")
 DEFAULT_SHUTTER = int(os.getenv("CAMERA_AGENT_SHUTTER", "300"))
 DEFAULT_GAIN = int(os.getenv("CAMERA_AGENT_GAIN", "20"))
+
+_SETTINGS_KEYS = {
+    "size",
+    "quality",
+    "brightness",
+    "contrast",
+    "saturation",
+    "effect",
+    "vflip",
+    "hflip",
+    "wb",
+    "aec",
+    "shutter",
+    "gain",
+    "flash_gain",
+    "flash_shutter",
+}
 
 
 def _settings(
@@ -45,6 +63,25 @@ def _settings(
     if quality is not None:
         payload["quality"] = quality
     return payload
+
+
+def _payload(
+    settings: dict[str, Any] | None,
+    *,
+    shutter: int,
+    gain: int,
+    aec: str,
+    quality: int | None,
+) -> tuple[dict | None, str]:
+    """Use an explicit per-shot settings object, or the legacy defaults."""
+    if settings is None:
+        return _settings(shutter=shutter, gain=gain, aec=aec, quality=quality), ""
+    if not isinstance(settings, dict) or not settings:
+        return None, "settings must be a non-empty object of camera settings"
+    unknown = sorted(set(settings) - _SETTINGS_KEYS)
+    if unknown:
+        return None, f"unknown camera setting(s): {', '.join(unknown)}"
+    return dict(settings), ""
 
 
 def _write(path: str, data: bytes) -> int:
@@ -62,30 +99,45 @@ async def take_picture_http(
     gain: int = DEFAULT_GAIN,
     aec: str = DEFAULT_AEC,
     quality: int | None = None,
+    settings: dict[str, Any] | None = None,
 ) -> str:
     """Take a normal photo with the ApiHTTP (Wi-Fi) camera.
 
-    This tool never uses the flash. Use ``take_picture_with_flash_http`` only
-    when the user explicitly asks for flash, and ``take_pictures_http`` when
-    the user asks for multiple photos or a delay.
+    One call takes one photo, like one shutter press on a regular camera. This
+    tool never uses the flash. Use ``take_picture_with_flash_http`` only when
+    the user explicitly asks for flash, and ``take_pictures_http`` for repeated
+    photos with the same settings and a delay.
 
-    The settings are sent first and stored in the camera's NVS, so they carry
-    across captures and transports, exactly like the BLE tools.
+    For a series with different settings per photo (for example different
+    shutter values), call this tool once per photo with a distinct
+    ``output_path`` and an explicit ``settings`` object. When ``settings`` is
+    given, it is posted as-is before the capture and overrides the individual
+    ``shutter``/``gain``/``aec``/``quality`` arguments.
+
+    The settings are stored in the camera's NVS, so they carry across captures.
 
     Args:
-        output_path: File path for the JPEG. Default: snapshot.jpg
+        output_path: File path for the JPEG. Use a distinct path for each photo
+            in a series. Default: snapshot.jpg
         shutter: Manual exposure when aec is off (lower = less motion blur).
         gain: Sensor gain to brighten a short exposure.
         aec: Auto-exposure mode ("on"/"off").
         quality: JPEG quality 0-63; None leaves the stored value alone.
+        settings: Explicit settings object for this shot, using any of the
+            fourteen camera setting names (e.g. {"aec": false, "shutter": 100,
+            "gain": 20}).
 
     Returns:
         str: "Photo saved to <path> (<n> bytes)"
     """
+    payload, error = _payload(
+        settings, shutter=shutter, gain=gain, aec=aec, quality=quality
+    )
+    if payload is None:
+        return error
+
     async with ctx.deps.session() as client:
-        await client.update_settings(**_settings(
-            shutter=shutter, gain=gain, aec=aec, quality=quality
-        ))
+        await client.update_settings(**payload)
         data = await client.capture()
 
     size = _write(output_path, data)
@@ -151,24 +203,31 @@ async def take_picture_with_flash_http(
     gain: int = DEFAULT_GAIN,
     aec: str = DEFAULT_AEC,
     quality: int | None = None,
+    settings: dict[str, Any] | None = None,
 ) -> str:
     """Take one photo with the flash LED using the ApiHTTP camera.
 
     Use this ONLY when the user explicitly asks for the flash. Do not infer it
     from low light. The firmware lights the LED, waits 150 ms, captures and
-    turns it off in one request.
+    turns it off in one request. One call takes one photo.
 
     Args:
         output_path: File path for the JPEG. Default: snapshot.jpg
         shutter, gain, aec, quality: the same settings as take_picture_http.
+        settings: Explicit settings object for this shot; overrides the
+            individual settings arguments when provided.
 
     Returns:
         str: "Photo saved to <path> (<n> bytes)"
     """
+    payload, error = _payload(
+        settings, shutter=shutter, gain=gain, aec=aec, quality=quality
+    )
+    if payload is None:
+        return error
+
     async with ctx.deps.session() as client:
-        await client.update_settings(**_settings(
-            shutter=shutter, gain=gain, aec=aec, quality=quality
-        ))
+        await client.update_settings(**payload)
         data = await client.capture(flash=True)
 
     size = _write(output_path, data)

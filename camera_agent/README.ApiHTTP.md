@@ -132,9 +132,9 @@ manages sockets, and a dropped request surfaces as an error from the tool.
 
 | Tool | Endpoint | Notes |
 |---|---|---|
-| `take_picture_http` | `POST /camera/settings`, `GET /camera/capture` | Applies `aec`/`shutter`/`gain`/`quality`, saves the JPEG |
-| `take_pictures_http` | same, repeated | Saves `<prefix>1.jpg`, `<prefix>2.jpg`, …; sleeps between captures |
-| `take_picture_with_flash_http` | `GET /camera/capture?flash=1` | LED on, 150 ms warm-up, capture, LED off |
+| `take_picture_http` | `POST /camera/settings`, `GET /camera/capture` | One shutter press; applies `aec`/`shutter`/`gain`/`quality` or an explicit `settings` object, saves the JPEG |
+| `take_pictures_http` | same, repeated | One settings payload for the whole series; saves `<prefix>1.jpg`, `<prefix>2.jpg`, …; sleeps between captures |
+| `take_picture_with_flash_http` | `GET /camera/capture?flash=1` | One flash photo; LED on, 150 ms warm-up, capture, LED off |
 | `describe_picture` | none | Reads the file, calls the vision model |
 | `configure_pin_http` | `POST /gpio/command` `gpio.set_mode` | `out`, `in`, `ain` |
 | `set_pin_http` | `gpio.set` | Configures the pin as an output automatically |
@@ -150,6 +150,20 @@ manages sockets, and a dropped request surfaces as an error from the tool.
 Settings sent by a capture are persisted to the camera's NVS, exactly like the
 BLE path, so they carry across requests and transports. The reserved exposure
 keys (`flash_gain`, `flash_shutter`) belong to the firmware's flash sequence.
+
+`take_picture_http` and `take_picture_with_flash_http` accept an optional
+`settings` object (the same fourteen setting names as `POST /camera/settings`).
+When supplied it is posted exactly as given before the shot and replaces the
+individual `aec`/`shutter`/`gain`/`quality` arguments. For photos with
+different per-photo settings, call `take_picture_http` once per photo with a
+distinct `output_path` and settings object:
+
+```python
+await take_picture_http(ctx, "shutter-100.jpg",
+                        settings={"aec": False, "shutter": 100, "gain": 20})
+await take_picture_http(ctx, "shutter-200.jpg",
+                        settings={"aec": False, "shutter": 200, "gain": 20})
+```
 
 ### Qualitative requests
 

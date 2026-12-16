@@ -178,6 +178,11 @@ The image shows an interior space with a patterned carpet...
 > take a picture of something moving fast
 Photo saved to snapshot.jpg (6120 bytes)
 
+> take 3 pictures with shutter 100, 200, and 300
+Photo saved to shutter-100.jpg (3450 bytes)
+Photo saved to shutter-200.jpg (3580 bytes)
+Photo saved to shutter-300.jpg (3710 bytes)
+
 > turn the motor on
 motor turned on (GPIO 14 = 1)
 
@@ -202,6 +207,12 @@ The model picks `take_picture_http`, `take_pictures_http`,
 `describe_picture`, and the `*_http` GPIO tools.
 The user-facing behaviour matches the tool names in the prompts; the exact
 argument mapping is in [`README.ApiHTTP.md`](README.ApiHTTP.md#tools).
+
+Each `take_picture_http` call is one shutter press and accepts an optional
+`settings` object applied before that capture, for example
+`settings={"aec": false, "shutter": 200, "gain": 20}`. For a multi-photo
+request with different per-photo settings, the agent calls `take_picture_http`
+once per photo with a distinct `output_path` and that shot's `settings` object.
 
 ## Configuration
 

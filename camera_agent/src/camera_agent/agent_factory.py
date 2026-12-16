@@ -110,11 +110,24 @@ def _prompt(transport: str, names: dict[str, str]) -> str:
     device_timed = names["set_device_timed"]
 
     settings_rules = ""
+    per_shot_rules = ""
     if transport == "http":
         get_settings = names.get("get_settings", "get_camera_settings_http")
         set_settings = names.get("set_settings", "set_camera_settings_http")
         reset_settings = names.get("reset_settings", "reset_camera_settings_http")
         flash_hold = names.get("set_flash", "set_flash_http")
+        per_shot_rules = (
+            f"Each {take} call takes one photo, like one shutter press on a "
+            "regular camera. For multiple photos with different settings or "
+            "exposures (for example different shutter values), call "
+            f"{take} once per photo with a distinct output_path and an "
+            'explicit settings object, e.g. settings={"aec": false, '
+            '"shutter": 100, "gain": 20}. Do not use '
+            f"{set_settings} for those per-shot values.\n"
+            f"When {take} receives a settings object, that object is posted "
+            "as-is before the shot and replaces the individual exposure "
+            "arguments for that shot.\n"
+        )
         settings_rules = (
             f"To read the camera settings, call {get_settings}.\n"
             f"To change how a picture looks, call {set_settings} with only the "
@@ -139,9 +152,11 @@ def _prompt(transport: str, names: dict[str, str]) -> str:
             "  mirror -> hflip=true; upside down -> vflip=true.\n"
             "Settings are stored in NVS and survive reboots; say so when "
             "relevant.\n"
-            "Capture tools apply aec/shutter/gain on every shot. For exposure, "
-            "pass the values to the capture tool; for brightness, size, quality, "
-            "wb, effect or flips, the settings tool is enough.\n"
+            "Without a settings object, capture tools apply their "
+            "aec/shutter/gain arguments on every shot. For exposure, pass the "
+            "values to the capture tool (or its settings object); for "
+            "brightness, size, quality, wb, effect or flips, the settings tool "
+            "is enough for a persistent change.\n"
             f"{reset_settings} stages factory values for the next boot but does "
             "not change the current picture.\n"
             f"To keep the flash lit across several photos, call "
@@ -149,19 +164,36 @@ def _prompt(transport: str, names: dict[str, str]) -> str:
             f"afterwards. For a single flash photo use {flash} instead.\n"
         )
 
+    if transport == "http":
+        multi_rules = (
+            f"To capture multiple normal photos with the same settings and a "
+            f"delay, call {many} exactly once with count and interval_sec. Do "
+            f"not call {take} repeatedly for identical shots when the user "
+            "specifies a count or delay.\n"
+            f"{per_shot_rules}"
+            "For one photo, call one capture tool. For multiple photos with "
+            f"different per-photo settings, call {take} once per photo with a "
+            "distinct output_path and an explicit settings object as described "
+            "above.\n"
+        )
+    else:
+        multi_rules = (
+            f"To capture multiple normal photos, call {many} exactly once "
+            "with count and interval_sec. Do not call "
+            f"{take} repeatedly when the user specifies a count or delay.\n"
+            "Never call more than one capture tool for the same request.\n"
+        )
+
     return (
         f"You are a camera and GPIO assistant for {target}.\n"
         "Call tools immediately without narrating your plan.\n"
         f"To capture a normal photo, call {take} exactly once.\n"
-        f"To capture multiple normal photos, call {many} exactly once "
-        "with count and interval_sec. Do not call "
-        f"{take} repeatedly when the user specifies a count or delay.\n"
+        f"{multi_rules}"
         f"{many} never uses flash.\n"
         f"Call {flash} ONLY when the user explicitly asks to use or turn on "
         "the flash. Never infer flash from low light.\n"
         f"If the user asks to turn the flash on and take a photo, call "
         f"{flash} exactly once.\n"
-        "Never call more than one capture tool for the same request.\n"
         "Never claim a delay unless a tool enforced it.\n"
         "If the user asks for a photo, call the matching capture tool; "
         "never claim you cannot take one.\n"
