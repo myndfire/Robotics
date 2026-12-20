@@ -66,8 +66,9 @@ public:
 
     class Line {
     public:
-        // Format and post text to this line's queue.
-        void text(const char* fmt, ...)
+        // Format and post text to this line's queue. Returns false when the
+        // queue did not accept the update within TEXT_POST_TIMEOUT.
+        bool text(const char* fmt, ...)
             __attribute__((format(printf, 2, 3)));
 
         // Blank the line and forget its text.
@@ -104,6 +105,9 @@ private:
     static const UBaseType_t TASK_PRIO = 1;
     static const BaseType_t TASK_CORE = 1;
     static const TickType_t PROPERTY_POST_TIMEOUT = pdMS_TO_TICKS(20);
+    // One full 128x64 frame over 400 kHz I2C takes about 25 ms, so text
+    // updates need room for the render task to drain a full depth-2 queue.
+    static const TickType_t TEXT_POST_TIMEOUT = pdMS_TO_TICKS(250);
 
     struct LineState {
         char     text[DisplayController::TEXT_BUFFER_SIZE];
@@ -123,8 +127,8 @@ private:
 
     const uint8_t* _fontFor(Font font) const;
 
-    void _post(uint8_t index, const char* text, TickType_t timeout);
-    void _postCurrent(uint8_t index, TickType_t timeout);
+    bool _post(uint8_t index, const char* text, TickType_t timeout);
+    bool _postCurrent(uint8_t index, TickType_t timeout);
     void _applyFont(uint8_t index);
 
     static void _taskEntry(void* self);

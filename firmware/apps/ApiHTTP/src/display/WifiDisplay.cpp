@@ -21,8 +21,6 @@ bool WifiDisplay::begin(const char* nvsNamespace, const char* key) {
     _display.line(TITLE_LINE).text("Wi-Fi IP");
 
     _display.line(IP_LINE).setFont(::DisplayService::Font::Large);
-    _display.line(IP_LINE).text("no Wi-Fi");
-
     _display.line(AP_LINE).setFont(::DisplayService::Font::Small);
     _display.line(SPARE_LINE).setVisible(false);
 
@@ -30,20 +28,28 @@ bool WifiDisplay::begin(const char* nvsNamespace, const char* key) {
         _store.open((nvsNamespace && *nvsNamespace) ? nvsNamespace : "net");
     if (!opened) {
         Serial.println("WifiDisplay: NVS unavailable; stored IP not loaded");
+        _display.line(IP_LINE).text("no Wi-Fi");
         return false;
     }
 
+    // Load the stored address before posting line 1. Posting a placeholder
+    // first would fill the depth-2 line queue (setFont + placeholder + stored)
+    // and the third update could be dropped while the render task is busy.
     String stored;
     if (_store.getString(_key, stored)) {
         stored.trim();
-        if (stored.length() > 0) {
-            _stationIp = stored;
-            _storedIp  = stored;
-            _display.line(IP_LINE).text("%s", stored.c_str());
-            Serial.printf("WifiDisplay: stored IP %s\n", stored.c_str());
+        if (stored.length() > 0 && stored != "0.0.0.0") {
+            _storedIp = stored;
+            if (_display.line(IP_LINE).text("%s", stored.c_str())) {
+                _stationIp = stored;
+                Serial.printf("WifiDisplay: stored IP %s\n", stored.c_str());
+            } else {
+                Serial.println("WifiDisplay: stored IP update deferred until connect");
+            }
             return true;
         }
     }
+    _display.line(IP_LINE).text("no Wi-Fi");
     Serial.println("WifiDisplay: no stored IP yet");
     return true;
 }
@@ -51,11 +57,13 @@ bool WifiDisplay::begin(const char* nvsNamespace, const char* key) {
 void WifiDisplay::showStation(const String& ip) {
     String value = ip;
     value.trim();
-    if (value.length() == 0) return;
+    if (value.length() == 0 || value == "0.0.0.0") return;
     if (value == _stationIp) return;
 
+    // Only mark the address as shown once the line accepted it, so a dropped
+    // update is retried on the next loop pass while Wi-Fi is connected.
+    if (!_display.line(IP_LINE).text("%s", value.c_str())) return;
     _stationIp = value;
-    _display.line(IP_LINE).text("%s", value.c_str());
 
     // Persist only on change: a steady DHCP lease must not wear the flash, and
     // the next boot can show the address before Wi-Fi connects.
@@ -71,11 +79,11 @@ void WifiDisplay::showSetupAp(const String& ip) {
     value.trim();
     if (value == _apIp) return;
 
-    _apIp = value;
     if (value.length() == 0) {
         _display.line(AP_LINE).clear();
-    } else {
-        _display.line(AP_LINE).text("AP %s", value.c_str());
+        _apIp = value;
+    } else if (_display.line(AP_LINE).text("AP %s", value.c_str())) {
+        _apIp = value;
     }
 }
 

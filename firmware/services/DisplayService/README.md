@@ -71,7 +71,7 @@ display.line(3).setVisible(false);          // spare line, hidden
 
 | Call | Effect |
 |---|---|
-| `text(fmt, ...)` | printf-style text; posts it to this line's queue |
+| `text(fmt, ...)` | printf-style text; posts it to this line's queue and returns false if it timed out |
 | `clear()` | blanks the line and forgets its text |
 | `setFont(Font::Small\|Medium\|Large)` | changes the font and repaints the line |
 | `setVisible(false)` | blanks the line but remembers its text; `true` brings it back |
@@ -92,7 +92,9 @@ same queue, so the render task repaints the change.
 
 The service keeps one mutex around its per-line cache; app code does not need
 to call any FreeRTOS API. Each line queue holds 2 pending updates; `text()`
-waits up to about 20 ms when a queue is full instead of dropping the update.
+waits up to about 250 ms when a queue is full (one I2C frame takes ~25 ms) and
+returns false if the update still could not be queued. Callers can retry on
+failure; style changes use a shorter 20 ms wait.
 
 ## Notes
 

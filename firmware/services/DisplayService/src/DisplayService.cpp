@@ -109,22 +109,21 @@ void DisplayService::_applyFont(uint8_t index) {
     _display.setFont(index, _fontFor(_state[index].font));
 }
 
-void DisplayService::_post(uint8_t index, const char* text, TickType_t timeout) {
-    _display.postLine(index, text ? text : BLANK, timeout);
+bool DisplayService::_post(uint8_t index, const char* text, TickType_t timeout) {
+    return _display.postLine(index, text ? text : BLANK, timeout);
 }
 
-void DisplayService::_postCurrent(uint8_t index, TickType_t timeout) {
+bool DisplayService::_postCurrent(uint8_t index, TickType_t timeout) {
     if (!_state[index].visible) {
-        _post(index, BLANK, timeout);
-        return;
+        return _post(index, BLANK, timeout);
     }
-    _post(index, _state[index].text, timeout);
+    return _post(index, _state[index].text, timeout);
 }
 
 // ── Line handles ─────────────────────────────────────────────────────
 
-void DisplayService::Line::text(const char* fmt, ...) {
-    if (!_owner || !fmt) return;
+bool DisplayService::Line::text(const char* fmt, ...) {
+    if (!_owner || !fmt) return false;
 
     char buffer[DisplayController::TEXT_BUFFER_SIZE];
     va_list args;
@@ -137,10 +136,11 @@ void DisplayService::Line::text(const char* fmt, ...) {
     strncpy(owner->_state[_index].text, buffer,
             sizeof(owner->_state[_index].text) - 1);
     owner->_state[_index].text[sizeof(owner->_state[_index].text) - 1] = '\0';
-    // Wait briefly when the line queue is full (depth 2) instead of dropping
-    // the update; the render task drains it as soon as we yield.
-    owner->_postCurrent(_index, PROPERTY_POST_TIMEOUT);
+    // Wait for the render task to drain a full queue; a frame takes ~25 ms,
+    // so the short property timeout can drop updates.
+    const bool posted = owner->_postCurrent(_index, TEXT_POST_TIMEOUT);
     if (owner->_mutex) xSemaphoreGive(owner->_mutex);
+    return posted;
 }
 
 void DisplayService::Line::clear() {

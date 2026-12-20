@@ -179,13 +179,21 @@ void loop() {                        // global: Arduino looks for ::loop
     switch (wifi.service()) {
         case app::NetEvent::Connected:
             Serial.printf("Wi-Fi reconnected: %s\n", wifi.ip().c_str());
-            wifiDisplay.showStation(wifi.ip());
             break;
         case app::NetEvent::Disconnected:
             Serial.println("Wi-Fi disconnected; retrying");
             break;
         case app::NetEvent::None:
             break;
+    }
+
+    // Retry until the lines accept the latest addresses: showStation() and
+    // showSetupAp() return immediately once the displayed value matches.
+    if (wifi.isConnected()) {
+        wifiDisplay.showStation(wifi.ip());
+    }
+    if (wifi.apReady()) {
+        wifiDisplay.showSetupAp(wifi.apIp());
     }
 
     delay(1);
