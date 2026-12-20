@@ -23,30 +23,44 @@ from pydantic_ai import RunContext
 from camera_agent.ble import BleSession
 from camera_agent.tools._debug import log_tool_call
 
-DEFAULT_AEC = os.getenv("CAMERA_AGENT_AEC", "off")
-DEFAULT_SHUTTER = int(os.getenv("CAMERA_AGENT_SHUTTER", "300"))
-DEFAULT_GAIN = int(os.getenv("CAMERA_AGENT_GAIN", "20"))
+def _env_int(name: str) -> int | None:
+    raw = os.getenv(name)
+    return int(raw) if raw and raw.strip() else None
+
+
+def _env_aec(name: str) -> str | None:
+    raw = os.getenv(name)
+    return raw.strip().lower() if raw and raw.strip() else None
+
+
+# Only explicit env overrides are applied; otherwise stored NVS settings stay.
+DEFAULT_AEC = _env_aec("CAMERA_AGENT_AEC")
+DEFAULT_SHUTTER = _env_int("CAMERA_AGENT_SHUTTER")
+DEFAULT_GAIN = _env_int("CAMERA_AGENT_GAIN")
 DEFAULT_BLE_MTU = int(os.getenv("CAMERA_AGENT_BLE_MTU", "517"))
 DEFAULT_CHUNK_DELAY_MS = int(os.getenv("CAMERA_AGENT_CHUNK_DELAY_MS", "2"))
 
 
 def _build_settings(
     *,
-    shutter: int,
-    gain: int,
-    aec: str,
+    shutter: int | None,
+    gain: int | None,
+    aec: str | None,
     ble_mtu: int,
     chunk_delay_ms: int,
     quality: int | None,
 ) -> dict:
-    """Build one CA02 settings payload."""
-    settings = {
-        "aec": aec,
-        "shutter": shutter,
-        "gain": gain,
+    """Build one CA02 settings payload from only the supplied values."""
+    settings: dict = {
         "ble_mtu": ble_mtu,
         "chunk_delay_ms": chunk_delay_ms,
     }
+    if aec is not None:
+        settings["aec"] = aec
+    if shutter is not None:
+        settings["shutter"] = shutter
+    if gain is not None:
+        settings["gain"] = gain
     if quality is not None:
         settings["quality"] = quality
     return settings
@@ -57,9 +71,9 @@ async def take_picture(
     ctx: RunContext[BleSession],
     output_path: str = "snapshot.jpg",
     *,
-    shutter: int = DEFAULT_SHUTTER,
-    gain: int = DEFAULT_GAIN,
-    aec: str = DEFAULT_AEC,
+    shutter: int | None = DEFAULT_SHUTTER,
+    gain: int | None = DEFAULT_GAIN,
+    aec: str | None = DEFAULT_AEC,
     ble_mtu: int = DEFAULT_BLE_MTU,
     chunk_delay_ms: int = DEFAULT_CHUNK_DELAY_MS,
     quality: int | None = None,
@@ -70,12 +84,10 @@ async def take_picture(
     when the user explicitly asks for flash, and ``take_pictures`` when the
     user asks for multiple photos or a delay.
 
-    By default a short exposure (``aec=off``, low ``shutter``) with
-    higher ``gain`` is configured to freeze motion, along with
-    throughput knobs (``ble_mtu``, ``chunk_delay_ms``) for a faster
-    BLE transfer. These are persisted in firmware NVS, so they carry
-    across captures. Defaults can be tuned via CAMERA_AGENT_* env
-    vars and overridden per-call through the keyword args.
+    With no exposure arguments, the stored NVS settings are used unchanged.
+    Explicit exposure values and the BLE throughput knobs are persisted in
+    firmware NVS and carry across captures. Defaults can be tuned via
+    CAMERA_AGENT_* env vars and overridden per-call through the keyword args.
 
     This tool does NOT describe the photo. To describe it, call
     ``describe_picture`` with the returned file path.
@@ -83,10 +95,11 @@ async def take_picture(
     Args:
         output_path: File path to save the JPEG image. Default: snapshot.jpg
         shutter: Exposure value (lower = shorter exposure = less motion
-            blur, but darker). Default: 300.
+            blur, but darker). None leaves the stored value alone.
         gain: Sensor gain/ISO to brighten short exposures (higher =
-            brighter but noisier). Default: 20.
-        aec: Auto-exposure mode ("on"/"off"). Default: "off".
+            brighter but noisier). None leaves the stored value alone.
+        aec: Auto-exposure mode ("on"/"off"). None leaves the stored value
+            alone.
         ble_mtu: Local ATT MTU cap (23-517). Default: 517.
         chunk_delay_ms: Delay between BLE notify chunks. Lower = faster
             transfer. Default: 2.
@@ -121,9 +134,9 @@ async def take_pictures(
     interval_sec: float = 1.0,
     output_prefix: str = "photo",
     *,
-    shutter: int = DEFAULT_SHUTTER,
-    gain: int = DEFAULT_GAIN,
-    aec: str = DEFAULT_AEC,
+    shutter: int | None = DEFAULT_SHUTTER,
+    gain: int | None = DEFAULT_GAIN,
+    aec: str | None = DEFAULT_AEC,
     ble_mtu: int = DEFAULT_BLE_MTU,
     chunk_delay_ms: int = DEFAULT_CHUNK_DELAY_MS,
     quality: int | None = None,
@@ -150,10 +163,11 @@ async def take_pictures(
         output_prefix: Filename prefix; files are saved as
             ``<prefix>1.jpg``, ``<prefix>2.jpg``, etc. Default: "photo".
         shutter: Exposure value (lower = shorter exposure = less motion
-            blur, but darker). Default: 300.
+            blur, but darker). None leaves the stored value alone.
         gain: Sensor gain/ISO to brighten short exposures (higher =
-            brighter but noisier). Default: 20.
-        aec: Auto-exposure mode ("on"/"off"). Default: "off".
+            brighter but noisier). None leaves the stored value alone.
+        aec: Auto-exposure mode ("on"/"off"). None leaves the stored value
+            alone.
         ble_mtu: Local ATT MTU cap (23-517). Default: 517.
         chunk_delay_ms: Delay between BLE notify chunks. Lower = faster
             transfer. Default: 2.
@@ -205,9 +219,9 @@ async def take_picture_with_flash(
     ctx: RunContext[BleSession],
     output_path: str = "snapshot.jpg",
     *,
-    shutter: int = DEFAULT_SHUTTER,
-    gain: int = DEFAULT_GAIN,
-    aec: str = DEFAULT_AEC,
+    shutter: int | None = DEFAULT_SHUTTER,
+    gain: int | None = DEFAULT_GAIN,
+    aec: str | None = DEFAULT_AEC,
     ble_mtu: int = DEFAULT_BLE_MTU,
     chunk_delay_ms: int = DEFAULT_CHUNK_DELAY_MS,
     quality: int | None = None,
@@ -228,11 +242,12 @@ async def take_picture_with_flash(
     Args:
         output_path: File path to save the JPEG image. Default: snapshot.jpg
         shutter: Exposure value used when the flash is off (lower = shorter
-            exposure = less motion blur, but darker). Default: 300.
+            exposure = less motion blur, but darker). None leaves the stored
+            value alone.
         gain: Sensor gain/ISO used when the flash is off (higher = brighter
-            but noisier). Default: 20.
+            but noisier). None leaves the stored value alone.
         aec: Auto-exposure mode used when the flash is off ("on"/"off").
-            Default: "off".
+            None leaves the stored value alone.
         ble_mtu: Local ATT MTU cap (23-517). Default: 517.
         chunk_delay_ms: Delay between BLE notify chunks. Lower = faster
             transfer. Default: 2.

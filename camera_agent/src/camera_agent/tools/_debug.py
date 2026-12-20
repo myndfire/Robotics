@@ -75,12 +75,18 @@ def log_tool_call(func):
             return result
         except Exception as exc:
             duration = time.perf_counter() - start
+            detail = str(exc).strip()
+            message = (
+                f"{type(exc).__name__}: {detail}"
+                if detail
+                else f"{type(exc).__name__} (no message)"
+            )
             logger.info(
                 "tool_call_end",
                 tool=tool_name,
                 success=False,
                 duration_seconds=round(duration, 3),
-                error=str(exc),
+                error=message,
             )
             raise
 

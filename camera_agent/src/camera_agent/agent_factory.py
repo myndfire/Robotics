@@ -13,6 +13,7 @@ MCP server can register both and let the model choose. For now exactly one set
 is registered per process, which also keeps the dependencies type simple.
 """
 
+import json
 import os
 
 from agent_harness import ManagedAgent
@@ -72,6 +73,22 @@ def resolve_thinking_level() -> str:
     return (
         os.getenv("CAMERA_AGENT_THINKING_LEVEL") or _DEFAULT_THINKING_LEVEL
     ).strip() or _DEFAULT_THINKING_LEVEL
+
+
+def resolve_extra_headers() -> dict[str, str]:
+    """Extra HTTP headers for the model endpoint, as a JSON object (default: none)."""
+    raw = os.getenv("CAMERA_AGENT_EXTRA_HEADERS", "").strip()
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"CAMERA_AGENT_EXTRA_HEADERS is not valid JSON: {exc}"
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("CAMERA_AGENT_EXTRA_HEADERS must be a JSON object")
+    return {str(key): str(value) for key, value in parsed.items()}
 
 
 def _transport(explicit: str | None) -> str:
@@ -152,11 +169,11 @@ def _prompt(transport: str, names: dict[str, str]) -> str:
             "  mirror -> hflip=true; upside down -> vflip=true.\n"
             "Settings are stored in NVS and survive reboots; say so when "
             "relevant.\n"
-            "Without a settings object, capture tools apply their "
-            "aec/shutter/gain arguments on every shot. For exposure, pass the "
-            "values to the capture tool (or its settings object); for "
-            "brightness, size, quality, wb, effect or flips, the settings tool "
-            "is enough for a persistent change.\n"
+            "Capture tools leave stored NVS settings unchanged unless you "
+            "pass exposure arguments (aec/shutter/gain) or a settings object. "
+            "For a plain photo, call the capture tool with no settings. For "
+            "brightness, size, quality, wb, effect or flips, use the settings "
+            "tool, which persists the change.\n"
             f"{reset_settings} stages factory values for the next boot but does "
             "not change the current picture.\n"
             f"To keep the flash lit across several photos, call "
@@ -247,6 +264,7 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
         CAMERA_AGENT_PROVIDER/MODEL/BASE_URL/API_KEY/TEMPERATURE — LLM settings
                                       (defaults: ollama, qwen3.5:9b-mlx,
                                       http://localhost:11434/v1)
+        CAMERA_AGENT_EXTRA_HEADERS  — extra endpoint headers (JSON object)
         CAMERA_AGENT_THINKING_LEVEL — thinking level (default: low)
         CAMERA_AGENT_GPIO_DEVICES   — named GPIO devices (JSON)
     """
@@ -344,6 +362,15 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
     if device_section:
         system_prompt += device_section + "\n"
 
+    model_settings: dict[str, object] = {
+        "temperature": temperature,
+        "parallel_tool_calls": False,
+        "thinking": thinking,
+    }
+    extra_headers = resolve_extra_headers()
+    if extra_headers:
+        model_settings["extra_headers"] = extra_headers
+
     return (
         ManagedAgent(deps_type=deps_type)
         .with_model(
@@ -354,11 +381,7 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
                 api_key=api_key,
             )
         )
-        .with_model_settings({
-            "temperature": temperature,
-            "parallel_tool_calls": False,
-            "thinking": thinking,
-        })
+        .with_model_settings(model_settings)
         .with_tools(ToolRegistry().add_many(*tools))
         .with_prompts(StaticPrompts(system_prompt))
     )

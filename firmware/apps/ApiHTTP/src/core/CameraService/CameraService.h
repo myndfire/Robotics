@@ -142,6 +142,7 @@ public:
 
 private:
     CameraSettings _readFromDriver();
+    bool _applyExposure(bool aec, uint16_t shutter, uint8_t gain);
 
     CameraController _camera{CameraController::NULLLAB_ESP32S3_CAM};
     Mutex            _mutex;          // guards capture and settings

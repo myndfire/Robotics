@@ -10,7 +10,7 @@ Run from camera_agent/:
     CAMERA_AGENT_HTTP_HOST=192.168.1.16 uv run python tests/live_check.py
 
 What it touches:
-    - camera settings: captures apply the agent's exposure defaults; the check
+    - camera settings: captures preserve the stored settings; the check
       changes quality and then restores every setting it found
     - the flash LED: held on briefly, then turned off
     - GPIO 40: set high, read, set low. Put back to LOW even on failure.

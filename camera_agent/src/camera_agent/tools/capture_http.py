@@ -11,10 +11,11 @@ The three tools keep the BLE tools' user-facing semantics:
 - ``take_pictures_http`` — a timed series
 - ``take_picture_with_flash_http`` — one photo with the flash LED
 
-Settings are applied with ``POST /camera/settings`` (and therefore saved to
-NVS, exactly like the BLE path). Captures use ``GET /camera/capture``; the
-flash variant uses ``?flash=1``, which is the firmware's atomic
-capture-with-flash path.
+Settings are applied with ``POST /camera/settings`` when explicitly passed
+(and therefore saved to NVS, exactly like the BLE path). A plain capture
+sends nothing and keeps the stored NVS settings. Captures use
+``GET /camera/capture``; the flash variant uses ``?flash=1``, which is the
+firmware's atomic capture-with-flash path.
 """
 
 from __future__ import annotations
@@ -26,12 +27,24 @@ from typing import Any
 
 from pydantic_ai import RunContext
 
-from camera_agent.http import HttpDevice
+from camera_agent.http import HttpDevice, format_camera_error
 from camera_agent.tools._debug import log_tool_call
 
-DEFAULT_AEC = os.getenv("CAMERA_AGENT_AEC", "off")
-DEFAULT_SHUTTER = int(os.getenv("CAMERA_AGENT_SHUTTER", "300"))
-DEFAULT_GAIN = int(os.getenv("CAMERA_AGENT_GAIN", "20"))
+
+def _env_int(name: str) -> int | None:
+    raw = os.getenv(name)
+    return int(raw) if raw and raw.strip() else None
+
+
+def _env_aec(name: str) -> str | None:
+    raw = os.getenv(name)
+    return raw.strip().lower() if raw and raw.strip() else None
+
+
+# Only explicit env overrides are applied; otherwise stored NVS settings stay.
+DEFAULT_AEC = _env_aec("CAMERA_AGENT_AEC")
+DEFAULT_SHUTTER = _env_int("CAMERA_AGENT_SHUTTER")
+DEFAULT_GAIN = _env_int("CAMERA_AGENT_GAIN")
 
 _SETTINGS_KEYS = {
     "size",
@@ -52,14 +65,20 @@ _SETTINGS_KEYS = {
 
 
 def _settings(
-    *, shutter: int, gain: int, aec: str, quality: int | None
+    *,
+    shutter: int | None,
+    gain: int | None,
+    aec: str | None,
+    quality: int | None,
 ) -> dict:
-    """Build the settings payload. BLE transport knobs do not apply here."""
-    payload = {
-        "aec": str(aec).strip().lower() in ("on", "1", "true", "yes"),
-        "shutter": shutter,
-        "gain": gain,
-    }
+    """Build only the explicitly supplied settings. BLE knobs do not apply here."""
+    payload: dict[str, Any] = {}
+    if aec is not None:
+        payload["aec"] = str(aec).strip().lower() in ("on", "1", "true", "yes")
+    if shutter is not None:
+        payload["shutter"] = shutter
+    if gain is not None:
+        payload["gain"] = gain
     if quality is not None:
         payload["quality"] = quality
     return payload
@@ -68,9 +87,9 @@ def _settings(
 def _payload(
     settings: dict[str, Any] | None,
     *,
-    shutter: int,
-    gain: int,
-    aec: str,
+    shutter: int | None,
+    gain: int | None,
+    aec: str | None,
     quality: int | None,
 ) -> tuple[dict | None, str]:
     """Use an explicit per-shot settings object, or the legacy defaults."""
@@ -95,9 +114,9 @@ async def take_picture_http(
     ctx: RunContext[HttpDevice],
     output_path: str = "snapshot.jpg",
     *,
-    shutter: int = DEFAULT_SHUTTER,
-    gain: int = DEFAULT_GAIN,
-    aec: str = DEFAULT_AEC,
+    shutter: int | None = DEFAULT_SHUTTER,
+    gain: int | None = DEFAULT_GAIN,
+    aec: str | None = DEFAULT_AEC,
     quality: int | None = None,
     settings: dict[str, Any] | None = None,
 ) -> str:
@@ -114,14 +133,18 @@ async def take_picture_http(
     given, it is posted as-is before the capture and overrides the individual
     ``shutter``/``gain``/``aec``/``quality`` arguments.
 
-    The settings are stored in the camera's NVS, so they carry across captures.
+    With no exposure arguments or settings object, the stored NVS settings
+    are used unchanged. Explicit settings are stored in NVS and carry across
+    captures.
 
     Args:
         output_path: File path for the JPEG. Use a distinct path for each photo
             in a series. Default: snapshot.jpg
         shutter: Manual exposure when aec is off (lower = less motion blur).
-        gain: Sensor gain to brighten a short exposure.
-        aec: Auto-exposure mode ("on"/"off").
+            None leaves the stored value alone.
+        gain: Sensor gain to brighten a short exposure. None leaves the stored
+            value alone.
+        aec: Auto-exposure mode ("on"/"off"). None leaves the stored value alone.
         quality: JPEG quality 0-63; None leaves the stored value alone.
         settings: Explicit settings object for this shot, using any of the
             fourteen camera setting names (e.g. {"aec": false, "shutter": 100,
@@ -136,9 +159,13 @@ async def take_picture_http(
     if payload is None:
         return error
 
-    async with ctx.deps.session() as client:
-        await client.update_settings(**payload)
-        data = await client.capture()
+    try:
+        async with ctx.deps.session() as client:
+            if payload:
+                await client.update_settings(**payload)
+            data = await client.capture()
+    except Exception as exc:
+        return format_camera_error(ctx.deps, exc)
 
     size = _write(output_path, data)
     return f"Photo saved to {output_path} ({size} bytes)"
@@ -151,9 +178,9 @@ async def take_pictures_http(
     interval_sec: float = 1.0,
     output_prefix: str = "photo",
     *,
-    shutter: int = DEFAULT_SHUTTER,
-    gain: int = DEFAULT_GAIN,
-    aec: str = DEFAULT_AEC,
+    shutter: int | None = DEFAULT_SHUTTER,
+    gain: int | None = DEFAULT_GAIN,
+    aec: str | None = DEFAULT_AEC,
     quality: int | None = None,
 ) -> str:
     """Take several normal photos over Wi-Fi, with a delay between them.
@@ -179,14 +206,18 @@ async def take_pictures_http(
     settings = _settings(shutter=shutter, gain=gain, aec=aec, quality=quality)
     details: list[str] = []
 
-    async with ctx.deps.session() as client:
-        await client.update_settings(**settings)
-        for index in range(1, count + 1):
-            path = f"{output_prefix}{index}.jpg"
-            data = await client.capture()
-            details.append(f"{path} ({_write(path, data)} bytes)")
-            if index < count:
-                await asyncio.sleep(interval_sec)
+    try:
+        async with ctx.deps.session() as client:
+            if settings:
+                await client.update_settings(**settings)
+            for index in range(1, count + 1):
+                path = f"{output_prefix}{index}.jpg"
+                data = await client.capture()
+                details.append(f"{path} ({_write(path, data)} bytes)")
+                if index < count:
+                    await asyncio.sleep(interval_sec)
+    except Exception as exc:
+        return format_camera_error(ctx.deps, exc)
 
     return (
         f"Captured {count} photos with {interval_sec:g}s between captures: "
@@ -199,9 +230,9 @@ async def take_picture_with_flash_http(
     ctx: RunContext[HttpDevice],
     output_path: str = "snapshot.jpg",
     *,
-    shutter: int = DEFAULT_SHUTTER,
-    gain: int = DEFAULT_GAIN,
-    aec: str = DEFAULT_AEC,
+    shutter: int | None = DEFAULT_SHUTTER,
+    gain: int | None = DEFAULT_GAIN,
+    aec: str | None = DEFAULT_AEC,
     quality: int | None = None,
     settings: dict[str, Any] | None = None,
 ) -> str:
@@ -226,9 +257,13 @@ async def take_picture_with_flash_http(
     if payload is None:
         return error
 
-    async with ctx.deps.session() as client:
-        await client.update_settings(**payload)
-        data = await client.capture(flash=True)
+    try:
+        async with ctx.deps.session() as client:
+            if payload:
+                await client.update_settings(**payload)
+            data = await client.capture(flash=True)
+    except Exception as exc:
+        return format_camera_error(ctx.deps, exc)
 
     size = _write(output_path, data)
     return f"Photo saved to {output_path} ({size} bytes)"

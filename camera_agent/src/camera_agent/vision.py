@@ -14,6 +14,7 @@ encoded JPEG. ``ManagedAgent.run()`` accepts this because the upstream
 from __future__ import annotations
 
 import base64
+import json
 import os
 from dataclasses import dataclass
 
@@ -100,6 +101,31 @@ def resolve_thinking_level() -> str:
     ).strip() or _DEFAULT_THINKING_LEVEL
 
 
+def resolve_extra_headers() -> dict[str, str]:
+    """Resolve extra HTTP headers for the vision endpoint.
+
+    Returns:
+        dict[str, str]: CAMERA_AGENT_VISION_EXTRA_HEADERS, falling back to
+        CAMERA_AGENT_EXTRA_HEADERS, both parsed as a JSON object, or empty.
+    """
+    raw = (
+        os.getenv("CAMERA_AGENT_VISION_EXTRA_HEADERS")
+        or os.getenv("CAMERA_AGENT_EXTRA_HEADERS")
+        or ""
+    ).strip()
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"CAMERA_AGENT_EXTRA_HEADERS is not valid JSON: {exc}"
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("CAMERA_AGENT_EXTRA_HEADERS must be a JSON object")
+    return {str(key): str(value) for key, value in parsed.items()}
+
+
 @dataclass
 class VisionResult:
     """Outcome of a vision model request.
@@ -132,6 +158,13 @@ def create_vision_agent() -> ManagedAgent:
     Returns:
         ManagedAgent: Ready to run with a multimodal prompt.
     """
+    model_settings: dict[str, object] = {
+        "thinking": resolve_thinking_level(),
+    }
+    extra_headers = resolve_extra_headers()
+    if extra_headers:
+        model_settings["extra_headers"] = extra_headers
+
     return (
         ManagedAgent()
         .with_model(
@@ -142,7 +175,7 @@ def create_vision_agent() -> ManagedAgent:
                 api_key=resolve_api_key(),
             )
         )
-        .with_model_settings({"thinking": resolve_thinking_level()})
+        .with_model_settings(model_settings)
         .with_prompts(
             StaticPrompts(
                 "Describe the image factually. Say if unclear."
@@ -180,8 +213,11 @@ async def describe_image(image_bytes: bytes, question: str = "") -> VisionResult
         )
     except Exception as exc:
         model = resolve_model()
-        detail = str(exc)
-        if "404" in detail and "model" in detail.lower():
+        name = type(exc).__name__
+        raw_detail = str(exc).strip()
+        detail = f"{name}: {raw_detail}" if raw_detail else f"{name} (no message)"
+        lowered = f"{name} {raw_detail}".lower()
+        if "404" in raw_detail and "model" in raw_detail.lower():
             base_url = resolve_base_url() or _DEFAULT_BASE_URL
             return VisionResult(
                 error=(
@@ -190,15 +226,21 @@ async def describe_image(image_bytes: bytes, question: str = "") -> VisionResult
                     f"(check: curl {base_url}/models)."
                 )
             )
-        if (
-            "ConnectError" in type(exc).__name__
-            or "connection" in detail.lower()
+        if any(
+            marker in lowered
+            for marker in (
+                "connecterror",
+                "connecttimeout",
+                "timeout",
+                "timed out",
+                "connection",
+            )
         ):
             base_url = resolve_base_url() or _DEFAULT_BASE_URL
             return VisionResult(
                 error=(
                     f"Could not reach the model server at {base_url} "
-                    f"({type(exc).__name__}). Confirm it is running, or set "
+                    f"({detail}). Confirm it is running, or set "
                     f"CAMERA_AGENT_BASE_URL."
                 )
             )

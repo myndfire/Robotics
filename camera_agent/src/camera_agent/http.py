@@ -14,7 +14,9 @@ import asyncio
 import os
 from contextlib import asynccontextmanager
 
-from embedded_system_services.api_http import ApiHttpClient
+import httpx
+
+from embedded_system_services.api_http import ApiHttpClient, ApiHttpError
 
 
 class HttpDevice:
@@ -67,3 +69,39 @@ class HttpDevice:
         """Close the underlying connections."""
         if self._owns_client:
             await self._client.aclose()
+
+
+def format_camera_error(device: HttpDevice, exc: Exception) -> str:
+    """Turn a camera HTTP failure into an operator-readable message."""
+    client = device.client
+    base_url = (
+        f"http://{client.host}"
+        if client.port == 80
+        else f"http://{client.host}:{client.port}"
+    )
+    name = type(exc).__name__
+    detail = str(exc).strip()
+
+    if isinstance(exc, ApiHttpError):
+        return f"Camera at {base_url} returned HTTP {exc.status}: {exc.body}"
+
+    if isinstance(exc, httpx.TimeoutException):
+        return (
+            f"Could not reach the camera at {base_url}: {name} "
+            f"(no response within {client.timeout:g}s). Check that the board "
+            "is powered and on the same Wi-Fi network, and that "
+            "CAMERA_AGENT_HTTP_HOST is still its current address "
+            "(DHCP may reassign it)."
+        )
+
+    if isinstance(exc, httpx.ConnectError):
+        reason = f" ({detail})" if detail else ""
+        return (
+            f"Could not connect to the camera at {base_url}: {name}{reason}. "
+            "Check that the board is powered and on the same Wi-Fi network, "
+            "and that CAMERA_AGENT_HTTP_HOST is still its current address."
+        )
+
+    if detail:
+        return f"Camera request to {base_url} failed: {name}: {detail}"
+    return f"Camera request to {base_url} failed: {name} (no message)"

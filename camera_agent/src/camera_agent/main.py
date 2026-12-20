@@ -43,7 +43,10 @@ def _print_error(exc: Exception, transport: str = "http") -> None:
             "connection error",
             "connection refused",
             "connecterror",
+            "connecttimeout",
+            "timeouterror",
             "timed out",
+            "timeout",
         )
     ):
         host = os.getenv("CAMERA_AGENT_HTTP_HOST", "<unset>")
@@ -60,11 +63,13 @@ def _print_error(exc: Exception, transport: str = "http") -> None:
         "connection error" in lowered
         or "connection refused" in lowered
         or "connecterror" in lowered
+        or "connecttimeout" in lowered
+        or "timeout" in lowered
     ):
         base_url = os.getenv("CAMERA_AGENT_BASE_URL", _DEFAULT_BASE_URL)
         print(
             f"Error: could not reach the model server at {base_url}.\n"
-            f"  Is Ollama running? Start it with `ollama serve`, then check:\n"
+            f"  Confirm the server is running, then check:\n"
             f"  curl {base_url}/models"
         )
         return

@@ -18,9 +18,7 @@ from typing import Any, Literal
 
 from pydantic_ai import RunContext
 
-from embedded_system_services.api_http import ApiHttpError
-
-from camera_agent.http import HttpDevice
+from camera_agent.http import HttpDevice, format_camera_error
 from camera_agent.tools._debug import log_tool_call
 
 
@@ -44,8 +42,11 @@ async def get_camera_settings_http(ctx: RunContext[HttpDevice]) -> str:
         str: All fourteen settings, e.g.
         "size=qvga, quality=20, brightness=0, ..., flash_shutter=800"
     """
-    async with ctx.deps.session() as client:
-        settings = await client.settings()
+    try:
+        async with ctx.deps.session() as client:
+            settings = await client.settings()
+    except Exception as exc:
+        return format_camera_error(ctx.deps, exc)
     return _as_text(settings)
 
 
@@ -129,10 +130,8 @@ async def set_camera_settings_http(
     try:
         async with ctx.deps.session() as client:
             updated = await client.update_settings(**changes)
-    except ApiHttpError as exc:
-        return f"Camera rejected the settings change: {exc.body or exc.status}"
-    except Exception as exc:                       # network / timeout
-        return f"Camera settings change failed: {type(exc).__name__}: {exc}"
+    except Exception as exc:
+        return format_camera_error(ctx.deps, exc)
 
     changed = ", ".join(
         f"{key}={str(value).lower() if isinstance(value, bool) else value}"
@@ -158,10 +157,8 @@ async def reset_camera_settings_http(ctx: RunContext[HttpDevice]) -> str:
     try:
         async with ctx.deps.session() as client:
             reply = await client.store_factory_settings()
-    except ApiHttpError as exc:
-        return f"Camera refused to store factory settings: {exc.body or exc.status}"
     except Exception as exc:
-        return f"Factory settings request failed: {type(exc).__name__}: {exc}"
+        return format_camera_error(ctx.deps, exc)
 
     stored = reply.get("factory_settings", {})
     staged = ", ".join(f"{k}={v}" for k, v in stored.items())
@@ -191,10 +188,8 @@ async def set_flash_http(ctx: RunContext[HttpDevice], on: bool) -> str:
     try:
         async with ctx.deps.session() as client:
             await client.command(command)
-    except ApiHttpError as exc:
-        return f"Camera refused '{command}': {exc.body or exc.status}"
     except Exception as exc:
-        return f"Flash command failed: {type(exc).__name__}: {exc}"
+        return format_camera_error(ctx.deps, exc)
 
     if on:
         return "Flash is ON and stays lit until set_flash_http(on=False)."

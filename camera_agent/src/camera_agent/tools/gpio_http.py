@@ -16,7 +16,7 @@ from typing import Literal
 
 from pydantic_ai import RunContext
 
-from camera_agent.http import HttpDevice
+from camera_agent.http import HttpDevice, format_camera_error
 from camera_agent.tools._debug import log_tool_call
 from camera_agent.tools.gpio import (
     _level_for,
@@ -54,8 +54,11 @@ async def configure_pin_http(
     if mode_name not in _VALID_MODES:
         return "mode must be one of: out, in, ain"
 
-    async with ctx.deps.session() as client:
-        result = await client.gpio.set_mode(pin_number, mode_name)
+    try:
+        async with ctx.deps.session() as client:
+            result = await client.gpio.set_mode(pin_number, mode_name)
+    except Exception as exc:
+        return format_camera_error(ctx.deps, exc)
 
     if not result.ok:
         return f"GPIO {pin_number} mode change failed: {result.error or 'unknown error'}"
@@ -84,8 +87,11 @@ async def set_pin_http(
     if level is None:
         return "value must be 0 or 1"
 
-    async with ctx.deps.session() as client:
-        result = await client.gpio.set(pin_number, level)
+    try:
+        async with ctx.deps.session() as client:
+            result = await client.gpio.set(pin_number, level)
+    except Exception as exc:
+        return format_camera_error(ctx.deps, exc)
 
     if not result.ok:
         return f"GPIO {pin_number} write failed: {result.error or 'unknown error'}"
@@ -112,8 +118,11 @@ async def read_pin_http(
     if pin_number is None:
         return "pin must be an integer between 0 and 255"
 
-    async with ctx.deps.session() as client:
-        result = await client.gpio.get(pin_number)
+    try:
+        async with ctx.deps.session() as client:
+            result = await client.gpio.get(pin_number)
+    except Exception as exc:
+        return format_camera_error(ctx.deps, exc)
 
     if not result.ok:
         if result.error == "not_configured":
@@ -161,13 +170,16 @@ async def set_pin_timed_http(
     if duration is None:
         return "duration_sec must be a finite positive number"
 
-    async with ctx.deps.session() as client:
-        result = await client.gpio.set_timed(
-            pin=pin_number,
-            value=level,
-            duration_sec=duration,
-            final_value=final_level,
-        )
+    try:
+        async with ctx.deps.session() as client:
+            result = await client.gpio.set_timed(
+                pin=pin_number,
+                value=level,
+                duration_sec=duration,
+                final_value=final_level,
+            )
+    except Exception as exc:
+        return format_camera_error(ctx.deps, exc)
 
     if not result.ok:
         return f"GPIO {pin_number} timed set failed: {result.error or 'unknown error'}"
@@ -205,8 +217,11 @@ async def set_device_http(
     pin = spec["pin"]
     value = _level_for(bool(on), spec["active_high"])
 
-    async with ctx.deps.session() as client:
-        result = await client.gpio.set(pin, value)
+    try:
+        async with ctx.deps.session() as client:
+            result = await client.gpio.set(pin, value)
+    except Exception as exc:
+        return format_camera_error(ctx.deps, exc)
 
     if not result.ok:
         return f"GPIO {pin} write failed: {result.error or 'unknown error'}"
@@ -249,13 +264,16 @@ async def set_device_timed_http(
     value = _level_for(bool(on), spec["active_high"])
     final_value = _level_for(bool(final_on), spec["active_high"])
 
-    async with ctx.deps.session() as client:
-        result = await client.gpio.set_timed(
-            pin=pin,
-            value=value,
-            duration_sec=duration,
-            final_value=final_value,
-        )
+    try:
+        async with ctx.deps.session() as client:
+            result = await client.gpio.set_timed(
+                pin=pin,
+                value=value,
+                duration_sec=duration,
+                final_value=final_value,
+            )
+    except Exception as exc:
+        return format_camera_error(ctx.deps, exc)
 
     if not result.ok:
         return f"{name} timed set failed: {result.error or 'unknown error'}"

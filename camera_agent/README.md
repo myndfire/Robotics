@@ -234,9 +234,9 @@ once per photo with a distinct `output_path` and that shot's `settings` object.
 | `CAMERA_AGENT_VISION_BASE_URL` | falls back to `CAMERA_AGENT_BASE_URL` | Optional endpoint override for vision |
 | `CAMERA_AGENT_VISION_API_KEY` | falls back to `CAMERA_AGENT_API_KEY` | Optional key override for vision |
 | `CAMERA_AGENT_GPIO_DEVICES` | `{}` | Named devices for `set_device_http`/`set_device_timed_http`, e.g. `{"motor":{"pin":14,"active_high":true}}` |
-| `CAMERA_AGENT_AEC` | `off` | Auto-exposure applied on capture (`on`/`off`) |
-| `CAMERA_AGENT_SHUTTER` | `300` | Exposure applied on capture (lower = less motion blur, darker) |
-| `CAMERA_AGENT_GAIN` | `20` | Sensor gain applied on capture (higher = brighter, noisier) |
+| `CAMERA_AGENT_AEC` | unset | Optional capture override for auto-exposure (`on`/`off`). When unset, captures keep the stored NVS value |
+| `CAMERA_AGENT_SHUTTER` | unset | Optional capture exposure override (lower = less motion blur, darker). When unset, captures keep the stored NVS value |
+| `CAMERA_AGENT_GAIN` | unset | Optional capture gain override (higher = brighter, noisier). When unset, captures keep the stored NVS value |
 | `CAMERA_AGENT_DEBUG` | `0` | Tool execution logging (1/true/yes) |
 | `CAMERA_AGENT_DEVICE` | `ApiBLE` | **BLE mode only** — device name to scan for |
 | `CAMERA_AGENT_BLE_MTU` | `517` | **BLE mode only** — local ATT MTU cap |
@@ -249,7 +249,6 @@ once per photo with a distinct `output_path` and that shot's `settings` object.
 ```
 > take a photo
 🔧  [take_picture_http] start  args={'output_path': 'snapshot.jpg'}
-Camera settings sent: aec=off,shutter=300,gain=20
 🔧  [take_picture_http] end  success=True  duration=0.412s
 Photo saved to snapshot.jpg (5619 bytes)
 ```
@@ -268,7 +267,7 @@ and comparing capture latency with vision latency.
 | Agent outputs raw JSON instead of calling tools | The text model lacks tool support; `ollama show qwen3.5:9b-mlx` must list `tools` |
 | Agent describes things not in the photo | Text model hallucinating; check the `describe_picture` output in debug mode |
 | Agent takes 2+ photos for one request | Prompt ambiguity; keep the request simple and explicit |
-| Fast object still blurry | Lower `CAMERA_AGENT_SHUTTER` (e.g. 150) and raise `CAMERA_AGENT_GAIN` |
+| Fast object still blurry | Set `CAMERA_AGENT_SHUTTER` lower (e.g. 150) and raise `CAMERA_AGENT_GAIN`, or pass `shutter`/`gain` to the capture tool |
 | `Unknown device 'motor'` | Add it to `CAMERA_AGENT_GPIO_DEVICES` and restart |
 | `pin_reserved` | The pin belongs to the camera or another peripheral; use a free pin |
 | `GPIO X is not configured` | Call the configure tool with `in`/`ain` before reading |

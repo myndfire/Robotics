@@ -109,12 +109,10 @@ bool CameraService::applySettings(const CameraSettings& settings) {
     if (!_camera.setWhiteBalance(wanted.wb))           ok = false;
     // Manual exposure. The OV2640/OV3660 keep AEC and AGC separate, so aec off
     // must disable both auto loops or automatic gain overwrites the manual
-    // gain. These setters also accept values while AEC is on; the sensor
-    // ignores them until AEC is switched off.
-    if (!_camera.setAecMode(wanted.aec))               ok = false;
-    if (!_camera.setAgcMode(wanted.aec))               ok = false;
-    if (!_camera.setAecValue(wanted.shutter))          ok = false;
-    if (!_camera.setAgcGain(wanted.gain))              ok = false;
+    // gain. Writing shutter/gain while auto is on can leave the sensor at zero
+    // exposure (black frames), so those registers are only touched in manual
+    // mode.
+    if (!_applyExposure(wanted.aec, wanted.shutter, wanted.gain)) ok = false;
 
     // Report what the sensor actually holds, not what was requested. Exposure
     // fields have no driver getters, so seed the read-back with the values we
@@ -140,18 +138,12 @@ bool CameraService::setFlash(bool on, uint32_t timeoutMs) {
         _savedShutter = _settings.shutter;
         _savedGain    = _settings.gain;
 
-        _camera.setAecMode(false);
-        _camera.setAgcMode(false);
-        _camera.setAecValue(_settings.flashShutter);
-        _camera.setAgcGain(_settings.flashGain);
+        _applyExposure(false, _settings.flashShutter, _settings.flashGain);
         _camera.flashOn();
         _camera.discardFrames();
     } else {
         _camera.flashOff();
-        _camera.setAecMode(_savedAec);
-        _camera.setAgcMode(_savedAec);
-        _camera.setAecValue(_savedShutter);
-        _camera.setAgcGain(_savedGain);
+        _applyExposure(_savedAec, _savedShutter, _savedGain);
         _camera.discardFrames();
     }
 
@@ -165,6 +157,17 @@ CameraSettings CameraService::settings() {
 
     _settings = _readFromDriver();
     return _settings;
+}
+
+bool CameraService::_applyExposure(bool aec, uint16_t shutter, uint8_t gain) {
+    bool ok = true;
+    if (!_camera.setAecMode(aec))                 ok = false;
+    if (!_camera.setAgcMode(aec))                 ok = false;
+    if (!aec) {
+        if (!_camera.setAecValue(shutter))        ok = false;
+        if (!_camera.setAgcGain(gain))            ok = false;
+    }
+    return ok;
 }
 
 CameraSettings CameraService::_readFromDriver() {
