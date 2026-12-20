@@ -19,7 +19,7 @@
  *   {
  *     "size":   {"type":"enum","values":["96x96",...],"def":"qvga"},
  *     "quality":{"min":0,"max":63,"def":20},
- *     "vflip":  {"type":"bool","def":true},
+ *     "vflip":  {"type":"bool","def":false},
  *     "wb":     {"type":"enum","values":["auto",...],"def":"auto"}
  *   }
  */

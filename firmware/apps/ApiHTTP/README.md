@@ -322,7 +322,7 @@ The reply is the complete settings after the change:
 | `size` | Photo size | `qvga`, `vga`, `svga`, `xga`, `hd`, `sxga`, `uxga`, and more | `qvga` |
 | `quality` | JPEG compression; **0 is best and largest, 63 is smallest** | `0`–`63` | `20` |
 | `brightness` | Light or dark | `-2`–`2` | `0` |
-| `vflip` | Upside down | `true` / `false` | `true` |
+| `vflip` | Upside down | `true` / `false` | `false` |
 | `wb` | White balance | `auto`, `sunny`, `cloudy`, `office`, `home` | `auto` |
 | `aec` | Automatic exposure | `true` / `false` | `true` |
 | `shutter`, `gain` | Manual exposure when `aec` is off | `0`–`1200`, `0`–`30` | `0`, `0` |

@@ -38,7 +38,7 @@ init "$@"
 
 echo "90 factory settings (restore)"
 
-DEFAULTS='{"size":"qvga","quality":20,"brightness":0,"contrast":0,"saturation":0,"effect":0,"vflip":true,"hflip":false,"wb":"auto","aec":true,"shutter":0,"gain":0,"flash_gain":20,"flash_shutter":800}'
+DEFAULTS='{"size":"qvga","quality":20,"brightness":0,"contrast":0,"saturation":0,"effect":0,"vflip":false,"hflip":false,"wb":"auto","aec":true,"shutter":0,"gain":0,"flash_gain":20,"flash_shutter":800}'
 
 # ── write the defaults ───────────────────────────────────────────────────
 req_json POST /camera/settings "$DEFAULTS"
@@ -51,7 +51,7 @@ assert_settings_value brightness 0 "brightness"
 assert_settings_value contrast 0 "contrast"
 assert_settings_value saturation 0 "saturation"
 assert_settings_value effect 0 "effect"
-assert_settings_value vflip true "vflip"
+assert_settings_value vflip false "vflip"
 assert_settings_value hflip false "hflip"
 assert_settings_value wb auto "wb"
 assert_settings_value aec true "aec"

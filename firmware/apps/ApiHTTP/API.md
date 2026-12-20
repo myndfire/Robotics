@@ -71,7 +71,7 @@ of their names, ranges and defaults.
 | `contrast` | Difference between light and dark areas. | `-2`–`2` | `0` |
 | `saturation` | Colour strength; low values look grey. | `-2`–`2` | `0` |
 | `effect` | Colour filter: `0` off, `1` negative, `2` black and white, `3` red tint, `4` green tint, `5` blue tint, `6` sepia. | `0`–`6` | `0` |
-| `vflip` | Turn the picture upside down. | `true`/`false` | `true` |
+| `vflip` | Turn the picture upside down. | `true`/`false` | `false` |
 | `hflip` | Mirror the picture left to right. | `true`/`false` | `false` |
 | `wb` | White balance: which light the colours are corrected for. | `auto`, `sunny`, `cloudy`, `office`, `home` | `auto` |
 | `aec` | Automatic exposure. On: the camera chooses brightness itself. Off: you choose with `shutter` and `gain`. | `true`/`false` | `true` |
@@ -99,7 +99,7 @@ curl http://192.168.1.16/camera/settings
     "contrast": 0,
     "saturation": 0,
     "effect": 0,
-    "vflip": true,
+    "vflip": false,
     "hflip": false,
     "wb": "auto",
     "aec": true,
@@ -127,7 +127,7 @@ curl -X POST -H 'Content-Type: application/json' \
 ```
 
 ```json
-{"settings":{"size":"vga","quality":10,"brightness":0,"contrast":0,"saturation":0,"effect":0,"vflip":true,"hflip":false,"wb":"auto","aec":true,"shutter":0,"gain":0,"flash_gain":20,"flash_shutter":800}}
+{"settings":{"size":"vga","quality":10,"brightness":0,"contrast":0,"saturation":0,"effect":0,"vflip":false,"hflip":false,"wb":"auto","aec":true,"shutter":0,"gain":0,"flash_gain":20,"flash_shutter":800}}
 ```
 
 | | |
@@ -165,7 +165,7 @@ curl -X POST http://192.168.1.16/camera/factory_settings
 {
   "factory_settings": {
     "size": "qvga", "quality": 20, "brightness": 0, "contrast": 0,
-    "saturation": 0, "effect": 0, "vflip": true, "hflip": false,
+    "saturation": 0, "effect": 0, "vflip": false, "hflip": false,
     "wb": "auto", "aec": true, "shutter": 0, "gain": 0,
     "flash_gain": 20, "flash_shutter": 800
   },
@@ -208,7 +208,7 @@ curl http://192.168.1.16/camera/params
   "params": {
     "size": {"type": "enum", "values": ["96x96", "qqvga", "..."], "def": "qvga"},
     "quality": {"min": 0, "max": 63, "def": 20},
-    "vflip": {"type": "bool", "def": true},
+    "vflip": {"type": "bool", "def": false},
     "wb": {"type": "enum", "values": ["auto", "sunny", "cloudy", "office", "home"], "def": "auto"}
   }
 }

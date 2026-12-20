@@ -73,7 +73,7 @@ public:
     int8_t                         contrast = 0;
     int8_t                         saturation = 0;
     uint8_t                        effect = 0;
-    bool                           vflip = true;
+    bool                           vflip = false;
     bool                           hflip = false;
     CameraController::WhiteBalance wb = CameraController::WB_AUTO;
     bool                           aec = true;

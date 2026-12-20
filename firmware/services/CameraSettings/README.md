@@ -43,7 +43,7 @@ code works in both apps.
 | `contrast` | Light/dark separation | −2–2 | 0 |
 | `saturation` | Colour strength | −2–2 | 0 |
 | `effect` | Colour filter (0 off … 6 sepia) | 0–6 | 0 |
-| `vflip` | Upside down | true/false | true |
+| `vflip` | Upside down | true/false | false |
 | `hflip` | Mirrored | true/false | false |
 | `wb` | White balance | auto, sunny, cloudy, office, home | auto |
 | `aec` | Automatic exposure | true/false | true |

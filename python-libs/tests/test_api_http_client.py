@@ -205,14 +205,14 @@ class ApiHttpClientTest(unittest.IsolatedAsyncioTestCase):
                 settings = await client.settings()
                 self.assertEqual(settings.size, "qvga")
                 self.assertEqual(settings.quality, 20)
-                self.assertTrue(settings.vflip)
+                self.assertFalse(settings.vflip)
                 self.assertTrue(settings.aec)
 
                 updated = await client.update_settings(quality=10, size="vga")
         self.assertEqual(updated.quality, 10)
         self.assertEqual(updated.size, "vga")
         # Keys that were not sent keep their previous value.
-        self.assertTrue(updated.vflip)
+        self.assertFalse(updated.vflip)
 
     async def test_update_settings_sends_only_given_keys(self):
         with FakeCamera() as camera:

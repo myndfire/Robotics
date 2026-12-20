@@ -5,7 +5,7 @@ the firmware directly:
 
 - ``get_camera_settings_http`` — read all fourteen settings
 - ``set_camera_settings_http`` — change only the fields the user mentioned
-- ``reset_camera_settings_http`` — stage factory values for the next boot
+- ``reset_camera_settings_http`` — apply factory values immediately
 - ``set_flash_http`` — hold the LED on or turn it off
 
 Changes are written to NVS by the firmware, so they survive a reboot. Only the
@@ -145,27 +145,28 @@ async def set_camera_settings_http(
 
 @log_tool_call
 async def reset_camera_settings_http(ctx: RunContext[HttpDevice]) -> str:
-    """Stage the factory camera settings without changing the current image.
+    """Reset the camera to its factory settings immediately.
 
     Use this only when the user asks to reset the camera to factory settings.
-    The firmware writes the factory values to NVS but leaves the running camera
-    alone; they take effect at the next reboot.
+    The firmware supplies the factory values; this tool stages them in NVS and
+    applies them to the running camera right away, so the next photo uses them.
 
     Returns:
-        str: Confirmation with the staged values and the reboot note.
+        str: Confirmation with the settings now active on the camera.
     """
     try:
         async with ctx.deps.session() as client:
             reply = await client.store_factory_settings()
+            factory = reply.get("factory_settings", {})
+            if not isinstance(factory, dict) or not factory:
+                return "Camera did not return factory settings; nothing applied."
+            applied = await client.update_settings(**factory)
     except Exception as exc:
         return format_camera_error(ctx.deps, exc)
 
-    stored = reply.get("factory_settings", {})
-    staged = ", ".join(f"{k}={v}" for k, v in stored.items())
     return (
-        "Factory settings staged (nothing changed on the running camera). "
-        "They take effect after the next reboot.\n"
-        f"Staged: {staged}"
+        "Factory settings applied and stored in NVS; the next photo uses them.\n"
+        f"Current: {_as_text(applied)}"
     )
 
 

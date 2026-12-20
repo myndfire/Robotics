@@ -124,7 +124,7 @@ class CameraSettings:
     contrast: int = 0
     saturation: int = 0
     effect: int = 0
-    vflip: bool = True
+    vflip: bool = False
     hflip: bool = False
     wb: str = "auto"
     aec: bool = True

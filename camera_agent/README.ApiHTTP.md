@@ -144,7 +144,7 @@ manages sockets, and a dropped request surfaces as an error from the tool.
 | `set_device_timed_http` | `gpio.set_timed` | Named device, explicit final state |
 | `get_camera_settings_http` | `GET /camera/settings` | Read all fourteen values |
 | `set_camera_settings_http` | `POST /camera/settings` | Change only the fields given; stored in NVS |
-| `reset_camera_settings_http` | `POST /camera/factory_settings` | Stage factory values; applied at the next boot, current picture unchanged |
+| `reset_camera_settings_http` | `POST /camera/factory_settings`, `POST /camera/settings` | Reset to factory values immediately; applied and stored in NVS |
 | `set_flash_http` | `POST /camera/command` `flash_on`/`flash_off` | Hold the LED on across captures, or turn it off |
 
 Settings sent by a capture are persisted to the camera's NVS, exactly like the
@@ -190,8 +190,9 @@ One exception: capture tools apply `aec`/`shutter`/`gain` on every shot (their
 fast-motion defaults, or the values you pass to the capture tool). For exposure
 changes that must be used for the picture, pass them to the capture tool as
 well; brightness, size, quality, `wb`, `effect` and the flips are not touched by
-a capture. `reset_camera_settings_http` is different:
-it stores factory values for the next boot and leaves the running camera alone.
+a capture. `reset_camera_settings_http` resets the camera to factory values
+immediately: it stages the factory values and applies them to the running
+camera, so the next photo uses them.
 
 GPIO rules from the firmware:
 
@@ -226,7 +227,7 @@ and off. Every camera setting is restored at the end. See
 | The monitor was blank but `/info` reports a large `uptime_ms` | Not a fault: the board has been running quietly since its last reset |
 | Photos are black | Light the scene or use the flash tool; check the camera is not occluded |
 | `Camera rejected the settings change: bad_value` | A value is out of range; see `GET /camera/params` for limits |
-| Factory reset “did nothing” | `reset_camera_settings_http` stages values for the next boot; it does not change the current picture |
+| Factory reset “did nothing” | `reset_camera_settings_http` now applies factory values immediately; check `get_camera_settings_http` if using an older build |
 | LED stays on | It was turned on with `set_flash_http`; turn it off with the same tool (`on=false`) |
 
 ## Related firmware checks
