@@ -1,13 +1,15 @@
 /*
- * DisplayPort.h — the four-line text screen that WifiDisplay draws on.
+ * DisplayPort.h — the four-line text screen that ApiHTTP apps draw on.
  *
  * Owned by src/display, implemented per board. The port is text-only: the
  * panel, its I2C address, queues, fonts and render task stay inside the
  * adapter (DisplayService on the ESP32-S3-CAM). Pins are board data, not part
  * of this interface. No Arduino types cross here.
  *
- * A board without a screen composes NullDisplayPort: present() is false and
- * every call is accepted and dropped, so WifiDisplay needs no board check.
+ * Any line 0..LINES-1 can be used independently; there is no line ownership
+ * or reservation. A board without a screen composes NullDisplayPort:
+ * present() is false and every call is accepted and dropped, so writers need
+ * no board check.
  */
 
 #pragma once
@@ -25,6 +27,8 @@ enum class DisplayFont : uint8_t {
 class DisplayPort {
 public:
     static const uint8_t LINES = 4;
+    /* Maximum text length per line in bytes, excluding the terminator. */
+    static const uint8_t MAX_TEXT = 95;
 
     virtual ~DisplayPort() = default;
 

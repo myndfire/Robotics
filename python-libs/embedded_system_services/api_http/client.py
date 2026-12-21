@@ -30,7 +30,7 @@ import httpx
 
 from embedded_system_services.command_result import CommandResult
 
-__all__ = ["ApiHttpClient", "ApiHttpError", "CameraInfo", "CameraSettings"]
+__all__ = ["ApiHttpClient", "ApiHttpError", "CameraInfo", "CameraSettings", "DisplayController", "GpioController"]
 
 JPEG_SOI = b"\xff\xd8"
 JPEG_EOI = b"\xff\xd9"
@@ -215,6 +215,55 @@ class GpioController:
         return response.json()
 
 
+class DisplayController:
+    """Typed display facade over ``POST /display/command``.
+
+    The OLED has four lines numbered 0-3. Any line can be written; there is no
+    line ownership. ``font`` is optional and one of ``small``, ``medium``,
+    ``large``.
+    """
+
+    def __init__(self, client: "ApiHttpClient"):
+        self._client = client
+        self._next_id = 1
+
+    async def execute(self, op: str, **arguments: Any) -> CommandResult:
+        """Send one display command and parse the reply."""
+        payload: dict[str, Any] = {"id": self._next_id, "op": op, **arguments}
+        self._next_id += 1
+        response = await self._client._request(
+            "POST", "/display/command", json_body=payload
+        )
+        data = response.json()
+        return CommandResult(
+            ok=bool(data.get("ok", False)),
+            error=str(data.get("error", "")),
+            value=data.get("value"),
+            raw=data,
+        )
+
+    async def set(
+        self,
+        line: int,
+        text: str,
+        font: str | None = None,
+    ) -> CommandResult:
+        """Write ``text`` to one display line; optionally change its font."""
+        arguments: dict[str, Any] = {"line": line, "text": text}
+        if font is not None:
+            arguments["font"] = font
+        return await self.execute("display.set", **arguments)
+
+    async def clear(self, line: int) -> CommandResult:
+        """Blank one display line and forget its text."""
+        return await self.execute("display.clear", line=line)
+
+    async def capabilities(self) -> dict[str, Any]:
+        """GET /display/capabilities."""
+        response = await self._client._request("GET", "/display/capabilities")
+        return response.json()
+
+
 class ApiHttpClient:
     """Async client for one ApiHTTP camera.
 
@@ -247,6 +296,7 @@ class ApiHttpClient:
         self.timeout = timeout
         self._owns_transport = transport is None
         self.gpio = GpioController(self)
+        self.display = DisplayController(self)
         self._client = transport or httpx.AsyncClient(
             base_url=self._base_url(), timeout=timeout
         )

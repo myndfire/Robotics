@@ -83,7 +83,7 @@ app::CameraService       camera(board.camera);
 CameraSettingsStore      cameraStore;
 app::SystemService       sysService(wifi);
 app::HttpApi             http(identity, wifi, camera, cameraStore, identityStore,
-                              sysService, gpio);
+                              sysService, gpio, board.display);
 
 void setup() {                       // global: Arduino looks for ::setup
     Serial.begin(SERIAL_BAUD);

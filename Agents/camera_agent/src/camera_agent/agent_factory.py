@@ -201,6 +201,20 @@ def _prompt(transport: str, names: dict[str, str]) -> str:
             "Never call more than one capture tool for the same request.\n"
         )
 
+    display_rules = ""
+    if transport == "http":
+        set_display = names.get("set_display", "set_display_line_http")
+        clear_display = names.get("clear_display", "clear_display_line_http")
+        display_rules = (
+            f"To show text on the board's OLED, call {set_display} with line "
+            "0-3, text, and optionally font small/medium/large.\n"
+            f"To blank a line, call {clear_display} with line 0-3.\n"
+            "Any line may be used. Lines 0 and 1 are also used by the Wi-Fi "
+            "station IP and setup AP address and may be rewritten when those "
+            "addresses change; lines 2 and 3 are free for custom text.\n"
+            "Never use a line outside 0-3.\n"
+        )
+
     return (
         f"You are a camera and GPIO assistant for {target}.\n"
         "Call tools immediately without narrating your plan.\n"
@@ -216,6 +230,7 @@ def _prompt(transport: str, names: dict[str, str]) -> str:
         "never claim you cannot take one.\n"
         "Never claim you cannot control the flash; use the appropriate tool.\n"
         f"{settings_rules}"
+        f"{display_rules}"
         "To answer anything about an existing file, call describe_picture on "
         "that file only. Never call a capture tool in this case.\n"
         "Only when asked to both capture and describe, call the appropriate "
@@ -284,6 +299,10 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
             take_pictures_http,
             take_picture_with_flash_http,
         )
+        from camera_agent.tools.display_http import (
+            clear_display_line_http,
+            set_display_line_http,
+        )
         from camera_agent.tools.gpio_http import (
             configure_pin_http,
             read_pin_http,
@@ -314,6 +333,8 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
             "set_settings": "set_camera_settings_http",
             "reset_settings": "reset_camera_settings_http",
             "set_flash": "set_flash_http",
+            "set_display": "set_display_line_http",
+            "clear_display": "clear_display_line_http",
         }
         tools = (
             take_picture_http,
@@ -330,6 +351,8 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
             set_camera_settings_http,
             reset_camera_settings_http,
             set_flash_http,
+            set_display_line_http,
+            clear_display_line_http,
         )
     else:
         deps_type = BleSession

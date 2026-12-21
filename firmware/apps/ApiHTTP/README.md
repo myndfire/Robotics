@@ -227,15 +227,17 @@ not need the serial log or the router's client list to find it.
 | SCL | GPIO 42 |
 
 The firmware is configured for the common **0.96" 128×64 SSD1306** at address
-`0x3C`. The screen always has four lines; this app uses three of them. Text
-uses proportional Helvetica in 16 px lines (14 px bold address, 10 px
-bold title/AP), so it does not have the blocky look of the 5×7 demo fonts:
+`0x3C`. The screen always has four lines; this app uses the first two for
+Wi-Fi and leaves the other two free for any other writer, including the agent
+display tools. Text uses proportional Helvetica in 16 px lines (14 px bold
+address, 10 px bold AP), so it does not have the blocky look of the 5×7 demo
+fonts:
 
 ```
-Wi-Fi IP
 192.168.1.140
 AP 192.168.4.1
-(line 3 is blank)
+(line 2 is free)
+(line 3 is free)
 ```
 
 - **At boot** it shows the last address saved in NVS (namespace `net`, key
@@ -243,7 +245,9 @@ AP 192.168.4.1
 - **After Wi-Fi connects** it switches to the live station address and saves
   it, so the next boot can show it immediately. It writes NVS only when the
   address changes.
-- **The third line** is the setup access point address, `192.168.4.1`.
+- **The second line** is the setup access point address, `192.168.4.1`.
+- **Lines 2 and 3** are untouched by the firmware at boot and can be written
+  through the display API (see [`API.md`](API.md#display)).
 - GPIO 41 and 42 are reserved by the display: a GPIO command for them answers
   `pin_reserved`.
 
@@ -259,10 +263,14 @@ inline constexpr uint8_t DISPLAY_HEIGHT  = 64;   // 32 for a 128x32 panel
 
 `DisplayAdapter` builds the shared `firmware/services/DisplayService` (four
 lines, one queue per line, built on `DisplayController`) from those pins and
-address, and exposes it to the app as `DisplayPort`. ApiHTTP's own
-`src/display/WifiDisplay` is the small Wi-Fi policy layer on top: it picks the
-lines for the title, station address and setup AP, and saves the last address
-in NVS (`net`/`ip`) through the platform `StorageService` only when it changes.
+address, and exposes it to the app as `DisplayPort`. Any writer can use any
+line 0-3. ApiHTTP's own `src/display/WifiDisplay` is the small Wi-Fi policy
+layer on top: it shows the station address on line 0 and the setup AP on line
+1 (both configurable through its constructor), leaves the other lines alone,
+and saves the last address in NVS (`net`/`ip`) through the platform
+`StorageService` only when it changes. The HTTP display commands and agent
+tools write to the same `DisplayPort`; there is no line ownership, so a writer
+on line 0/1 can be overwritten when the Wi-Fi addresses change.
 
 ## Everyday use
 

@@ -146,6 +146,8 @@ manages sockets, and a dropped request surfaces as an error from the tool.
 | `set_camera_settings_http` | `POST /camera/settings` | Change only the fields given; stored in NVS |
 | `reset_camera_settings_http` | `POST /camera/factory_settings`, `POST /camera/settings` | Reset to factory values immediately; applied and stored in NVS |
 | `set_flash_http` | `POST /camera/command` `flash_on`/`flash_off` | Hold the LED on across captures, or turn it off |
+| `set_display_line_http` | `POST /display/command` `display.set` | Write any OLED line 0-3; optional font `small`/`medium`/`large` |
+| `clear_display_line_http` | `POST /display/command` `display.clear` | Blank any OLED line 0-3 |
 
 Settings sent by a capture are persisted to the camera's NVS, exactly like the
 BLE path, so they carry across requests and transports. The reserved exposure

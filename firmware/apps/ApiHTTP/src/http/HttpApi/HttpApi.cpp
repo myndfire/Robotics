@@ -1,9 +1,9 @@
 /*
  * HttpApi.cpp — route registration.
  *
- * See HttpApi.h. Twenty routes: the dashboard, five portal probes, six
- * camera endpoints, three GPIO endpoints, info, two config endpoints and two
- * admin endpoints.
+ * See HttpApi.h. Twenty-two routes: the dashboard, five portal probes, six
+ * camera endpoints, three GPIO endpoints, two display endpoints, info, two
+ * config endpoints and two admin endpoints.
  */
 
 #include "http/HttpApi/HttpApi.h"
@@ -14,11 +14,12 @@ namespace esp32_firmware_apps_apihttp {
 
 HttpApi::HttpApi(DeviceIdentity& identity, WifiStation& wifi, CameraService& camera,
                  CameraSettingsStore& cameraStore, DeviceIdentityStore& identityStore,
-                 SystemService& system, GpioController& gpio)
+                 SystemService& system, GpioController& gpio, DisplayPort& display)
     : _identity(identity),
       _router(_server, identity.id()),
       _cameraRoutes(camera, cameraStore),
       _gpioRoutes(gpio),
+      _displayRoutes(display),
       _infoRoutes(identity, wifi, camera),
       _identityRoutes(identity, identityStore),
       _adminRoutes(system),
@@ -35,6 +36,7 @@ void HttpApi::begin() {
 
     _cameraRoutes.begin(_router);
     _gpioRoutes.begin(_router);
+    _displayRoutes.begin(_router);
     _infoRoutes.begin(_router);
     _identityRoutes.begin(_router);
     _adminRoutes.begin(_router);

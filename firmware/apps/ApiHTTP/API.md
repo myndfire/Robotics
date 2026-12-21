@@ -309,6 +309,45 @@ LED) is reserved from boot. Writing one answers `pin_reserved` instead of
 breaking the camera. Pin modes are stored in NVS namespace `gpio`; **values are
 not**, so outputs boot LOW after a reset.
 
+## Display
+
+The optional four-line OLED can be written line by line over HTTP. Any line
+0-3 may be used; there is no line ownership. Lines 0 and 1 are also used by
+`WifiDisplay` for the station IP and setup AP address, so a custom message
+written there can be replaced when those addresses change. Lines 2 and 3 are
+untouched by the firmware at boot.
+
+```bash
+# Write line 2 in the default medium font
+curl -X POST -H 'Content-Type: application/json' \
+     -d '{"id":1,"op":"display.set","line":2,"text":"Pump running","font":"medium"}' \
+     http://192.168.1.16/display/command
+
+# Blank line 2
+curl -X POST -H 'Content-Type: application/json' \
+     -d '{"id":2,"op":"display.clear","line":2}' \
+     http://192.168.1.16/display/command
+```
+
+| Command | Fields | Reply |
+|---|---|---|
+| `display.set` | `line` (0-3), `text` (max 95 bytes), optional `font` (`small`, `medium`, `large`) | `{"id":N,"ok":true}` |
+| `display.clear` | `line` (0-3) | `{"id":N,"ok":true}` |
+
+Command failures are still HTTP 200; check `ok` and `error`: `invalid_json`,
+`missing_id`, `missing_op`, `invalid_line`, `invalid_text`, `text_too_long`,
+`invalid_font`, `unknown_op`, `display_unavailable`, `display_busy`.
+
+| Endpoint | Response |
+|---|---|
+| `POST /display/command` | the command reply above |
+| `GET /display/capabilities` | `{"protocol":1,"present":true,"lines":4,"fonts":["small","medium","large"],"ops":["display.set","display.clear"]}` |
+
+A board without a screen (the devkit environment) answers
+`display_unavailable` and reports `present:false` in capabilities. Line text is
+not persisted across reboots; line fonts and visibility are not exposed as
+separate commands.
+
 ## GET /info
 
 ```json
@@ -505,6 +544,8 @@ async with ApiHttpClient("192.168.1.42", expected_id="CAM-A1B2C3") as cam:
     await cam.update_settings(quality=10)    # sends {"quality":10}, saves to NVS
     schema = await cam.params()              # the schema document
     frame = await cam.command("flash_snapshot")
+    await cam.display.set(2, "Pump running")  # any OLED line 0-3
+    await cam.display.clear(2)
     new_id = await cam.rename("GARAGE")      # "GARAGE-A1B2C3"
     await cam.reboot()
     await cam.reset_wifi()

@@ -35,10 +35,10 @@
  * -----
  *   DisplayService display(41, 42, 0x3C, 64);
  *   display.begin();
- *   display.line(0).text("Wi-Fi IP");
- *   display.line(0).setFont(DisplayService::Font::Medium);
- *   display.line(1).text("%s", wifi.ip().c_str());
- *   display.line(1).setFont(DisplayService::Font::Large);
+ *   display.line(0).setFont(DisplayService::Font::Large);
+ *   display.line(0).text("%s", wifi.ip().c_str());
+ *   display.line(1).setFont(DisplayService::Font::Small);
+ *   display.line(1).text("AP %s", apIp.c_str());
  *   display.line(3).setVisible(false);
  *
  * PROPERTIES

@@ -48,6 +48,20 @@ def _prompt(transport: str, names: dict[str, str]) -> str:
     timed_name = names["set_relay_timed"]
     all_off_name = names["all_relays_off"]
 
+    display_rules = ""
+    if transport == "http":
+        set_display = names.get("set_display", "set_display_line_http")
+        clear_display = names.get("clear_display", "clear_display_line_http")
+        display_rules = (
+            f"To show text on the board's OLED, call {set_display} with line "
+            "0-3, text, and optionally font small/medium/large.\n"
+            f"To blank a line, call {clear_display} with line 0-3.\n"
+            "Any line may be used. Lines 0 and 1 are also used by the Wi-Fi "
+            "station IP and setup AP address and may be rewritten when those "
+            "addresses change; lines 2 and 3 are free for custom text.\n"
+            "Never use a line outside 0-3.\n"
+        )
+
     return (
         f"You are a relay control assistant for {target}.\n"
         "Call tools immediately without narrating your plan.\n"
@@ -73,6 +87,7 @@ def _prompt(transport: str, names: dict[str, str]) -> str:
         "for \"turn everything off\", \"shut all relays\", or an emergency "
         "stop.\n"
         "Never claim you cannot control relays. "
+        f"{display_rules}"
         f"{hint}\n"
     )
 
@@ -100,6 +115,10 @@ def create_agent(
 
     if mode == "http":
         from relay_agent.http import HttpSession
+        from relay_agent.tools.display_http import (
+            clear_display_line_http,
+            set_display_line_http,
+        )
         from relay_agent.tools.relays_http import (
             all_relays_off_http,
             list_relays_http,
@@ -113,12 +132,16 @@ def create_agent(
             "set_relay": "set_relay_http",
             "set_relay_timed": "set_relay_timed_http",
             "all_relays_off": "all_relays_off_http",
+            "set_display": "set_display_line_http",
+            "clear_display": "clear_display_line_http",
         }
         tools = (
             list_relays_http,
             set_relay_http,
             set_relay_timed_http,
             all_relays_off_http,
+            set_display_line_http,
+            clear_display_line_http,
         )
     else:
         deps_type = BleSession

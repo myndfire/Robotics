@@ -58,10 +58,12 @@ src/
 ├── display/
 │   ├── DisplayPort.h          four-line text screen contract
 │   ├── NullDisplayPort.h      board without a screen
+│   ├── DisplayCommand.*       display JSON vocabulary and validation
 │   └── WifiDisplay.*          Wi-Fi lines and address persistence
 └── http/
     ├── AdminRoutes/           POST /reboot, POST /wifi/reset
     ├── CameraRoutes/          capture and settings endpoints
+    ├── DisplayRoutes/         POST /display/command, capabilities
     ├── HttpApi/               owns WebServer, wires every module
     ├── HttpReply/             response writing, common headers
     ├── IdentityRoutes/        GET/POST /config
@@ -521,12 +523,16 @@ or a DHCP reservation is the only way in.
   lines, each line text posted to its own queue in `DisplayController`, with
   per-line font, visibility and scroll. `DisplayAdapter` configures
   `DisplayService` from `board.h` and exposes it as `DisplayPort`. ApiHTTP's
-  app-local `src/display/WifiDisplay` decides which lines show the title,
-  station address and setup AP and persists the address in NVS `net/ip`
-  through the platform `StorageService`. The app pushes the address
-  (`showStation` on connect, `showSetupAp` when the AP is ready) from `loop()`,
-  so nothing reads the Wi-Fi stack from the display task; `main.cpp` reserves
-  `Board::reservedPins`, which includes GPIO 41/42.
+  app-local `src/display/WifiDisplay` shows the station address on line 0 and
+  the setup AP on line 1 by default (the lines are constructor arguments),
+  leaves lines 2-3 untouched, and persists the address in NVS `net/ip`
+  through the platform `StorageService`. `DisplayCommand` and `DisplayRoutes`
+  expose the same `DisplayPort` to HTTP on any line 0-3; there is no line
+  ownership, so Wi-Fi updates can overwrite lines 0/1 when the addresses
+  change. The app pushes the address (`showStation` on connect, `showSetupAp`
+  when the AP is ready) from `loop()`, so nothing reads the Wi-Fi stack from
+  the display task; `main.cpp` reserves `Board::reservedPins`, which includes
+  GPIO 41/42.
 - The settings schema is not defined here. `firmware/services/CameraSettings`
   owns the fourteen keys, their ranges, defaults and codecs, and ApiBLE links
   the same library. The HTTP layer only chooses JSON as its encoding and maps

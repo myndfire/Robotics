@@ -12,38 +12,50 @@
 
 namespace esp32_firmware_apps_apihttp {
 
-WifiDisplay::WifiDisplay(DisplayPort& display)
-    : _display(display), _key("ip") {}
+WifiDisplay::WifiDisplay(DisplayPort& display, uint8_t stationIpLine,
+                         uint8_t setupApLine)
+    : _display(display),
+      _key("ip"),
+      _stationIpLine(stationIpLine),
+      _setupApLine(setupApLine) {}
 
 bool WifiDisplay::begin(const char* nvsNamespace, const char* key) {
     _key = (key && *key) ? key : "ip";
 
+    if (_stationIpLine >= DisplayPort::LINES) {
+        Serial.printf("WifiDisplay: invalid station IP line %u; using 0\n",
+                      _stationIpLine);
+        _stationIpLine = 0;
+    }
+    if (_setupApLine >= DisplayPort::LINES || _setupApLine == _stationIpLine) {
+        Serial.printf("WifiDisplay: invalid setup AP line %u; using 1\n",
+                      _setupApLine);
+        _setupApLine = (_stationIpLine == 1) ? 0 : 1;
+    }
+
     // Font first, then text: each line gets at most two posts at boot, so
     // the depth-2 line queues cannot fill before the render task drains them.
-    _display.setFont(TITLE_LINE, DisplayFont::Medium);
-    _display.text(TITLE_LINE, "Wi-Fi IP");
-
-    _display.setFont(IP_LINE, DisplayFont::Large);
-    _display.setFont(AP_LINE, DisplayFont::Small);
-    _display.setVisible(SPARE_LINE, false);
+    _display.setFont(_stationIpLine, DisplayFont::Large);
+    _display.setFont(_setupApLine, DisplayFont::Small);
 
     const bool opened =
         _store.open((nvsNamespace && *nvsNamespace) ? nvsNamespace : "net");
     if (!opened) {
         Serial.println("WifiDisplay: NVS unavailable; stored IP not loaded");
-        _display.text(IP_LINE, "no Wi-Fi");
+        _display.text(_stationIpLine, "no Wi-Fi");
         return false;
     }
 
-    // Load the stored address before posting line 1. Posting a placeholder
-    // first would fill the depth-2 line queue (setFont + placeholder + stored)
-    // and the third update could be dropped while the render task is busy.
+    // Load the stored address before posting the station line. Posting a
+    // placeholder first would fill the depth-2 line queue (setFont +
+    // placeholder + stored) and the third update could be dropped while the
+    // render task is busy.
     String stored;
     if (_store.getString(_key, stored)) {
         stored.trim();
         if (stored.length() > 0 && stored != "0.0.0.0") {
             _storedIp = stored;
-            if (_display.text(IP_LINE, stored.c_str())) {
+            if (_display.text(_stationIpLine, stored.c_str())) {
                 _stationIp = stored;
                 Serial.printf("WifiDisplay: stored IP %s\n", stored.c_str());
             } else {
@@ -52,7 +64,7 @@ bool WifiDisplay::begin(const char* nvsNamespace, const char* key) {
             return true;
         }
     }
-    _display.text(IP_LINE, "no Wi-Fi");
+    _display.text(_stationIpLine, "no Wi-Fi");
     Serial.println("WifiDisplay: no stored IP yet");
     return true;
 }
@@ -65,7 +77,7 @@ void WifiDisplay::showStation(const String& ip) {
 
     // Only mark the address as shown once the line accepted it, so a dropped
     // update is retried on the next loop pass while Wi-Fi is connected.
-    if (!_display.text(IP_LINE, value.c_str())) return;
+    if (!_display.text(_stationIpLine, value.c_str())) return;
     _stationIp = value;
 
     // Persist only on change: a steady DHCP lease must not wear the flash, and
@@ -83,12 +95,12 @@ void WifiDisplay::showSetupAp(const String& ip) {
     if (value == _apIp) return;
 
     if (value.length() == 0) {
-        _display.clear(AP_LINE);
+        _display.clear(_setupApLine);
         _apIp = value;
     } else {
         char line[24];
         snprintf(line, sizeof(line), "AP %s", value.c_str());
-        if (_display.text(AP_LINE, line)) {
+        if (_display.text(_setupApLine, line)) {
             _apIp = value;
         }
     }

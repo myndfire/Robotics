@@ -19,6 +19,7 @@ from embedded_system_services.api_http.client import (
     ApiHttpError,
     CameraInfo,
     CameraSettings,
+    DisplayController,
     GpioController,
 )
 
@@ -28,5 +29,6 @@ __all__ = [
     "CameraInfo",
     "CameraSettings",
     "CommandResult",
+    "DisplayController",
     "GpioController",
 ]

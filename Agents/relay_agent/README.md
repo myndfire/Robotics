@@ -3,7 +3,8 @@
 A managed AI agent that controls relays using natural language. It talks to an
 ESP32-S3 board over Wi-Fi (**ApiHTTP**) or, optionally, Bluetooth (**ApiBLE**),
 uses a local text model for tool calling, and keeps a relay-focused tool set:
-list, set, timed set, and all-off.
+list, set, timed set, and all-off. In HTTP mode it can also write any line of
+the board's OLED display.
 
 There is no separate relay controller: a relay is a GPIO output. The firmware's
 existing GPIO commands (`gpio.set`, `gpio.set_timed`, `gpio.state`) do the
@@ -70,6 +71,19 @@ Each entry needs `pin` (0-255); `active_high` defaults to `true` and
 `description` is optional. Configuration is validated at startup: malformed
 JSON, an out-of-range pin, a reserved pin, or two relays sharing a pin fails
 loudly instead of driving the wrong output.
+
+### Display
+
+In HTTP mode the agent can write any of the four OLED lines (0-3) through
+`POST /display/command`:
+
+- `set_display_line_http(line, text, font="medium")`
+- `clear_display_line_http(line)`
+
+There is no line ownership. Lines 0 and 1 are also used by the firmware for
+the Wi-Fi station IP and setup AP address and may be overwritten when those
+addresses change; lines 2 and 3 are free for custom text. ApiBLE has no OLED,
+so the BLE transport exposes no display tools.
 
 ## Prerequisites
 
@@ -181,8 +195,10 @@ All relays turned off: pump (GPIO 14 = 0).
 ```
 
 The model picks `list_relays_http`, `set_relay_http`, `set_relay_timed_http`,
-and `all_relays_off_http` (unsuffixed names over BLE). The exact tool set is
-relay-focused only; raw GPIO tools live in a future separate `gpio_agent`.
+`all_relays_off_http`, and in HTTP mode `set_display_line_http` /
+`clear_display_line_http` (unsuffixed relay names over BLE). The exact relay
+tool set is relay-focused only; raw GPIO tools live in a future separate
+`gpio_agent`.
 
 ## Configuration
 

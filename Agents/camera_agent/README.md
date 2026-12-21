@@ -1,7 +1,7 @@
 # Camera Agent
 
-A managed AI agent that controls an ESP32-S3 camera and GPIO pins using natural
-language. It talks to the **ApiHTTP** firmware over Wi-Fi, uses a local text
+A managed AI agent that controls an ESP32-S3 camera, GPIO pins, and the board's
+OLED display using natural language. It talks to the **ApiHTTP** firmware over Wi-Fi, uses a local text
 model for tool calling, and a local vision model for image understanding. The
 defaults are local Ollama models: `qwen3.5:9b-mlx` for text and
 `gemma4:e4b-mlx` for images.
@@ -67,6 +67,19 @@ overlapping.
 GPIO tools speak the HC00 command vocabulary over `POST /gpio/command`, the same
 commands the firmware's BLE service uses. ApiHTTP reserves every camera pin, so
 a tool that targets one receives `pin_reserved` instead of disturbing the image.
+
+### Display
+
+Over HTTP the agent can write any of the four OLED lines (0-3) through
+`POST /display/command`:
+
+- `set_display_line_http(line, text, font="medium")`
+- `clear_display_line_http(line)`
+
+There is no line ownership. Lines 0 and 1 are also used by the firmware for
+the Wi-Fi station IP and setup AP address and may be overwritten when those
+addresses change; lines 2 and 3 are free for custom text. ApiBLE has no OLED,
+so the BLE transport exposes no display tools.
 
 ## Prerequisites
 
@@ -204,7 +217,8 @@ Flash is ON and stays lit until set_flash_http(on=False).
 The model picks `take_picture_http`, `take_pictures_http`,
 `take_picture_with_flash_http`, `get_camera_settings_http`,
 `set_camera_settings_http`, `reset_camera_settings_http`, `set_flash_http`,
-`describe_picture`, and the `*_http` GPIO tools.
+`describe_picture`, the `*_http` GPIO tools, and the `*_http` display tools
+(`set_display_line_http` / `clear_display_line_http`).
 The user-facing behaviour matches the tool names in the prompts; the exact
 argument mapping is in [`README.ApiHTTP.md`](README.ApiHTTP.md#tools).
 
