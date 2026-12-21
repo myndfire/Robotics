@@ -5,8 +5,8 @@ Wi-Fi. This is the default and only documented way to run the agent; the
 Bluetooth path is in [`README.ApiBLE.md`](README.ApiBLE.md).
 
 For the firmware side — captive portal, Wi-Fi setup, the HTTP API itself — read
-[`firmware/apps/ApiHTTP/README.md`](../firmware/apps/ApiHTTP/README.md) and
-[`API.md`](../firmware/apps/ApiHTTP/API.md).
+[`firmware/apps/ApiHTTP/README.md`](../../firmware/apps/ApiHTTP/README.md) and
+[`API.md`](../../firmware/apps/ApiHTTP/API.md).
 
 ## What you need
 
@@ -84,7 +84,7 @@ empty.
 ## Configure
 
 ```bash
-cd camera_agent
+cd Agents/camera_agent
 cp .env.example .env
 ```
 

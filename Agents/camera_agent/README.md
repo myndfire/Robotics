@@ -107,7 +107,7 @@ Note the address after `Wi-Fi connected:`; it becomes
 If the log is blank, the monitor attached after boot: see
 [If the serial log is blank](README.ApiHTTP.md#if-the-serial-log-is-blank).
 Full board setup, including the first-boot Wi-Fi portal, is in
-[`firmware/apps/ApiHTTP/README.md`](../firmware/apps/ApiHTTP/README.md).
+[`firmware/apps/ApiHTTP/README.md`](../../firmware/apps/ApiHTTP/README.md).
 
 ### 2. Serve the models with Ollama
 
@@ -125,7 +125,7 @@ must list `vision`.
 ### 3. Configure the environment
 
 ```bash
-cd camera_agent
+cd Agents/camera_agent
 cp .env.example .env
 ```
 
@@ -298,7 +298,7 @@ expose both and let the model choose.
 ### Live check against the board
 
 ```bash
-cd camera_agent
+cd Agents/camera_agent
 CAMERA_AGENT_HTTP_HOST=192.168.1.140 uv run python tests/live_check.py
 ```
 
@@ -326,4 +326,4 @@ with open("existing_photo.jpg", "rb") as f:
 
 ## License
 
-Apache 2.0 — see the [project README](../README.md#license)
+Apache 2.0 — see the [project README](../../README.md#license)

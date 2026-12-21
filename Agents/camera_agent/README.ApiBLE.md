@@ -44,7 +44,7 @@ port usage.
 ## Configure
 
 ```bash
-cd camera_agent
+cd Agents/camera_agent
 cp .env.example .env
 ```
 
@@ -101,7 +101,7 @@ whole process:
 | `set_pin_timed` | AC01 `gpio.set_timed` | Device owns the timer |
 | `set_device` / `set_device_timed` | AC01 | Named devices from `CAMERA_AGENT_GPIO_DEVICES` |
 
-Protocol details: [`firmware/apps/ApiBLE/PROTOCOL.md`](../firmware/apps/ApiBLE/PROTOCOL.md).
+Protocol details: [`firmware/apps/ApiBLE/PROTOCOL.md`](../../firmware/apps/ApiBLE/PROTOCOL.md).
 The camera service is CA00, the GPIO/HC00 service is AC00.
 
 ## Troubleshooting
@@ -128,4 +128,4 @@ cd test/host
 uv run python test_api_ble.py --snapshot
 ```
 
-See [`test/host/README.md`](../test/host/README.md).
+See [`test/host/README.md`](../../test/host/README.md).

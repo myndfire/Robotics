@@ -9,7 +9,7 @@ resolution-markers = [
 [[package]]
 name = "agent-harness"
 version = "0.1.0"
-source = { editable = "../../pydanticai-fluent/agent_harness" }
+source = { editable = "../../../pydanticai-fluent/agent_harness" }
 dependencies = [
     { name = "aio-pika" },
     { name = "jinja2" },
@@ -228,8 +228,8 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agent-harness", editable = "../../pydanticai-fluent/agent_harness" },
-    { name = "embedded-system-services", editable = "../python-libs" },
+    { name = "agent-harness", editable = "../../../pydanticai-fluent/agent_harness" },
+    { name = "embedded-system-services", editable = "../../python-libs" },
 ]
 
 [[package]]
@@ -470,7 +470,7 @@ wheels = [
 [[package]]
 name = "embedded-system-services"
 version = "1.0.0"
-source = { editable = "../python-libs" }
+source = { editable = "../../python-libs" }
 dependencies = [
     { name = "bleak" },
     { name = "httpx" },

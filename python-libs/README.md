@@ -338,7 +338,7 @@ for the destructive opt-ins and exit codes.
 - [ApiHTTP README](../firmware/apps/ApiHTTP/README.md) — camera setup, finding it again, endpoints
 - [Hardware guide](../firmware/device_drivers/HARDWARE.md) — pin map, wiring, power, audio troubleshooting
 - [ApiBLE README](../firmware/apps/ApiBLE/README.md) — firmware setup, tests, and Python examples
-- [camera_agent README](../camera_agent/README.md) — AI agent that uses this library
+- [camera_agent README](../Agents/camera_agent/README.md) — AI agent that uses this library
 - [test/host README](../test/host/README.md) — detailed test documentation
 - [Firmware device drivers](../firmware/device_drivers/) — C++ drivers this library talks to
 - [Robotics root README](../README.md) — full project overview

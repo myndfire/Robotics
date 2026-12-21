@@ -44,7 +44,9 @@ Robotics/
 │       └── ...
 ├── python-libs/               ← host-side Python clients (ApiBleClient, ApiHttpClient)
 ├── test/host/                 ← hardware integration tests
-└── camera_agent/              ← LLM agent with camera and GPIO tools
+└── Agents/
+    ├── camera_agent/          ← LLM agent with camera and GPIO tools
+    └── relay_agent/           ← LLM agent with relay-only tools
 ```
 
 ## Prerequisites
@@ -96,7 +98,7 @@ the full flag list, see [`test/host/README.md`](test/host/README.md).
 **4. Run the AI camera agent** (optional)
 
 ```bash
-cd camera_agent
+cd Agents/camera_agent
 cp .env.example .env      # then set the device name and your model endpoint
 uv sync
 uv run python -m camera_agent.main
@@ -111,7 +113,8 @@ uv run python -m camera_agent.main
 | **Apps** | C++ | `firmware/apps/` | ESP32-S3 | Complete flashable programs |
 | **Host library** | Python | `python-libs/` | Laptop | BLE and HTTP clients for the firmware |
 | **Host tests** | Python | `test/host/` | Laptop | Integration tests against real hardware |
-| **AI agent** | Python | `camera_agent/` | Laptop | LLM control in natural language |
+| **AI agent** | Python | `Agents/camera_agent/` | Laptop | LLM camera and GPIO control in natural language |
+| **AI agent** | Python | `Agents/relay_agent/` | Laptop | LLM relay control in natural language |
 
 Only an **app** becomes a program on the chip. Drivers and services are libraries
 compiled into an app at build time; you never flash them on their own.
@@ -157,7 +160,8 @@ TF card is unused.
 | [`firmware/device_drivers/README.md`](firmware/device_drivers/README.md) | Hardware driver libraries |
 | [`python-libs/README.md`](python-libs/README.md) | The Python clients: install, async usage, API reference |
 | [`test/host/README.md`](test/host/README.md) | Integration tests for the BLE apps |
-| [`camera_agent/README.md`](camera_agent/README.md) | The AI agent: setup, tools, troubleshooting |
+| [`Agents/camera_agent/README.md`](Agents/camera_agent/README.md) | The camera AI agent: setup, tools, troubleshooting |
+| [`Agents/relay_agent/README.md`](Agents/relay_agent/README.md) | The relay AI agent: setup, tools, troubleshooting |
 
 ## Using this repository elsewhere
 

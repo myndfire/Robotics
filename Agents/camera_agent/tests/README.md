@@ -12,7 +12,7 @@ agent calls and prints a PASS/FAIL line for each check.
   `Wi-Fi connected:` line or from `GET /info`
 - Python 3.14+ with [uv](https://docs.astral.sh/uv/) (`brew install uv` on macOS)
 - The two local packages in `pyproject.toml` present on disk:
-  `../python-libs` and `../../pydanticai-fluent/agent_harness`
+  `../../python-libs` and `../../../pydanticai-fluent/agent_harness`
 
 No Bluetooth, no `.env`, no model server, no API key.
 
@@ -21,12 +21,12 @@ No Bluetooth, no `.env`, no model server, no API key.
 
 ## Steps
 
-All commands run from `camera_agent/`.
+All commands run from `Agents/camera_agent/`.
 
 **1. Install the dependencies** (once; `uv run` also syncs automatically):
 
 ```bash
-cd camera_agent
+cd Agents/camera_agent
 uv sync
 ```
 
@@ -103,7 +103,7 @@ in a shell loop or a pre-demo sanity check.
 - Two temporary JPEGs are written to a temp directory and deleted with it.
 
 GPIO 40 is the free pin on the reference board, and only when the TF card is
-unused ([`HARDWARE.md`](../../firmware/device_drivers/HARDWARE.md)). If it is
+unused ([`HARDWARE.md`](../../../firmware/device_drivers/HARDWARE.md)). If it is
 not free on yours, pick another exposed pin:
 
 ```bash
@@ -135,6 +135,6 @@ have their own suites:
 
 | Suite | Covers | Where |
 |---|---|---|
-| HTTP API shell tests | every ApiHTTP route, settings, GPIO, admin | [`firmware/apps/ApiHTTP/test`](../../firmware/apps/ApiHTTP/test/README.md) |
-| BLE integration | ApiBLE camera, microphone, speaker, GPIO | [`test/host`](../../test/host/README.md) |
-| Client libraries | `ApiHttpClient` / `ApiBleClient` against a fake server | [`python-libs/tests`](../../python-libs/tests) |
+| HTTP API shell tests | every ApiHTTP route, settings, GPIO, admin | [`firmware/apps/ApiHTTP/test`](../../../firmware/apps/ApiHTTP/test/README.md) |
+| BLE integration | ApiBLE camera, microphone, speaker, GPIO | [`test/host`](../../../test/host/README.md) |
+| Client libraries | `ApiHttpClient` / `ApiBleClient` against a fake server | [`python-libs/tests`](../../../python-libs/tests) |

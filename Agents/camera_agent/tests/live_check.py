@@ -5,7 +5,7 @@ One script, no framework, no fakes. It talks to the board over Wi-Fi through
 the same tools the agent uses, prints one PASS/FAIL line per check, and exits
 non-zero if anything failed.
 
-Run from camera_agent/:
+Run from Agents/camera_agent/:
 
     CAMERA_AGENT_HTTP_HOST=192.168.1.16 uv run python tests/live_check.py
 
