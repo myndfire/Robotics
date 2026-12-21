@@ -23,11 +23,21 @@ Dependencies otherwise point one way only. A layer may use the layer below it
 and must never reach back up. That is what keeps the camera service free of
 HTTP types and the route modules free of NVS calls.
 
+Board-specific hardware enters through ports at the bottom of `core` and
+`display`; which implementation answers a port is the only thing a board
+changes. See [Board boundary](#board-boundary).
+
 ## File map
 
 ```
 src/
 ├── main.cpp                   composition root: build objects, setup(), loop()
+├── board/
+│   ├── Bsp.h                  Board aggregate + makeBoard() contract
+│   └── esp32-s3-cam/
+│       ├── CameraAdapter.*    board.h pins + CameraController -> CameraPort
+│       ├── DisplayAdapter.*   board.h pins + DisplayService -> DisplayPort
+│       └── Bsp.cpp            makeBoard(): static adapters + reserved pins
 ├── platform_services/
 │   ├── AutoLock/              scope guard; moved-from is inert
 │   ├── MessageQueue/          fixed-capacity FreeRTOS queue, POD only
@@ -40,9 +50,15 @@ src/
 ├── core/
 │   ├── CameraSettings/        value type, text codec, clamping
 │   ├── CameraService/         capture, settings, RAII Frame
+│   │   ├── CameraPort.h       what the service needs from a camera
+│   │   └── NullCameraPort.h   board without a camera
 │   ├── DeviceIdentity/        prefix rules, id and hostname
 │   ├── SystemService/         reboot and Wi-Fi reset after the reply
 │   └── WifiStation/           captive portal DNS, station, setup AP
+├── display/
+│   ├── DisplayPort.h          four-line text screen contract
+│   ├── NullDisplayPort.h      board without a screen
+│   └── WifiDisplay.*          Wi-Fi lines and address persistence
 └── http/
     ├── AdminRoutes/           POST /reboot, POST /wifi/reset
     ├── CameraRoutes/          capture and settings endpoints
@@ -57,7 +73,9 @@ src/
 
 Include paths are rooted at `src/`, so a file says
 `#include "core/CameraService/CameraService.h"` rather than using relative
-dot-dot paths.
+dot-dot paths. The PlatformIO environment adds one more include path,
+`../../boards/<board-name>`, which supplies `<board.h>`: the selected board's
+pure-data header from `firmware/boards/` (see [Board boundary](#board-boundary)).
 
 ## Composition
 
@@ -129,6 +147,119 @@ flowchart TB
     DIS --> SS
     SS --> STORE
 ```
+
+`main.cpp` is the only file that knows a board is involved, and only through
+`makeBoard()`. Every other object receives its collaborators as constructor
+references and constructs none of its own.
+
+## Board boundary
+
+A board change is not a platform change. A plain ESP32-DevKit and the
+ESP32-S3-CAM share Wi-Fi, NVS, FreeRTOS, identity and the HTTP stack; what
+differs is which peripherals exist, which pins they use, and how much RAM and
+flash the build may assume. Only that second list goes behind the board
+boundary.
+
+The program above the boundary is one image with one `main.cpp`. The boundary
+is a small set of ports — `CameraPort`, `DisplayPort` — owned by the layer that
+consumes them and implemented per board. Each board also has one pure-data
+header, `firmware/boards/<name>/board.h`, holding its pins and facts:
+
+```mermaid
+flowchart LR
+    APP["http + core + persistence"]
+    PORTS["CameraPort · DisplayPort"]
+    DATA["firmware/boards/&lt;name&gt;/board.h<br/>pins · panel · reserved GPIOs"]
+    S3["board esp32-s3-cam<br/>CameraAdapter · DisplayAdapter"]
+    DK["board esp32-devkit<br/>NullCameraPort · NullDisplayPort"]
+
+    APP --> PORTS
+    S3 -. implements .-> PORTS
+    DK -. implements .-> PORTS
+    S3 --> DATA
+    DK --> DATA
+```
+
+Rules:
+
+1. **Ports are owned by the consumer and carry no platform types.**
+   `core/CameraService/CameraPort.h` is included by `CameraService` and by every
+   board; it includes neither `Arduino.h` nor `esp_camera.h`. A frame is a
+   pointer, a length and an opaque owner handle. `CameraSettings` still crosses
+   as a reference: the shared schema itself includes `Arduino.h`, which a host
+   build would need split into a plain data header and a driver-enum mapping —
+   the port header already forward-declares it so the interface does not depend
+   on that. Pins never appear on a port: they are static board data and live
+   only in that board's `board.h`.
+2. **A board is a pure-data header plus an app-local adapter folder.**
+   Its `board.h` holds only constants — camera pins, display pins and panel
+   facts, capability flags, and the reserved-pin list derived from the same
+   names. Every board uses the same header name and namespace
+   (`board_profile`), selected by the environment's include path
+   (`-I ../../boards/esp32-s3-cam`). Source writes `#include <board.h>` and
+   never names a board; adding a board adds a folder, not an `#ifdef`. The
+   classes that turn that data into a port stay in the app under
+   `src/board/<name>/`, and only its `Bsp.cpp` defines `makeBoard()`:
+
+   ```cpp
+   struct Board {
+       CameraPort&    camera;
+       DisplayPort&   display;
+       const uint8_t* reservedPins;   // straight from board.h
+       uint8_t        reservedPinCount;
+   };
+
+   Board makeBoard();   // one per board, returns references to static objects
+   ```
+
+   `main.cpp` calls it once and wires the same objects in the same order on
+   every board. No file outside the board folder contains a board `#ifdef` or
+   a board name.
+3. **Absent hardware is a Null object, not an error path.** A devkit composes
+   `NullCameraPort` and `NullDisplayPort`: `present()` is false, `begin()`
+   fails, capture returns an empty frame. Routes already map that to
+   `503 camera_unavailable`, so the only new behaviour is that `/info` can
+   report `camera: false` and a client can hide the capture UI. The wiring,
+   not the route, decides whether a camera exists:
+
+   ```cpp
+   Board board = makeBoard();
+   CameraService camera(board.camera);   // real or Null, same code above
+   ```
+4. **Interfaces only where a second implementation exists.** `CameraPort` and
+   `DisplayPort` have two on day one (real hardware and Null). `GpioController`
+   has one — the backend is the same ESP32 driver on both boards, only the
+   exported pin list differs — so it stays concrete in `main.cpp`; only the
+   reserved pin list is board data.
+5. **Cross-cutting behaviour is composed, not added as flags.** A logging,
+   retry or locking wrapper is a decorator around `CameraPort`; a class grows a
+   new constructor argument only when a genuinely new collaborator appears.
+
+What changes for `esp32-devkit`:
+
+| Part | Devkit |
+|---|---|
+| `WifiStation`, captive portal, `DeviceIdentity` | unchanged — MAC-derived identity works on any ESP32 |
+| `StorageService`, stores, NVS namespaces | unchanged — only the partition table differs |
+| `CameraService`, `CameraRoutes` | unchanged code; `makeBoard()` supplies `NullCameraPort` |
+| `WifiDisplay` | unchanged code; `NullDisplayPort` drops the output |
+| `GpioController` | unchanged in `main.cpp`; reserved pins come from `board.h` |
+| `HttpApi`, `SystemService` | unchanged |
+| `firmware/boards/esp32-devkit/board.h` + `src/board/esp32-devkit/` + env | new data header and adapters, no PSRAM flags, default partitions |
+
+The check that the boundary is real is mechanical: adding a board touches only
+`firmware/boards/<name>/`, `src/board/<name>/` and `platformio.ini`. If a
+`core/`, `http/` or `persistence/` file needs an edit, the port is incomplete.
+A host `native` environment with fake ports is the same check in CI: if the
+services compile without the ESP32 toolchain, nothing platform-specific has
+leaked upward.
+
+**Status.** `esp32-s3-cam` is implemented: its data is
+`firmware/boards/esp32-s3-cam/board.h` and its adapters are in
+`src/board/esp32-s3-cam/`. `CameraService` and `WifiDisplay` take the ports;
+`main.cpp` only calls `makeBoard()`. `NullCameraPort` and `NullDisplayPort`
+are ready for `esp32-devkit`, whose data header and adapter folder do not
+exist yet.
 
 ## Capture pipeline
 
@@ -363,6 +494,10 @@ or a DHCP reservation is the only way in.
 | Access point password from the id | Printable on a label and stored nowhere; it stops an accidental join, not a deliberate one |
 | Reconnect logging in `loop()` | The address was printed once at boot, so a silent reconnect left a stale address looking like a dead camera |
 | No MJPEG streaming | One worker cannot serve stills while a stream handler loops; streaming needs a dedicated task |
+| Board behind ports, not `#ifdef`s | One program runs on every board; adding a board touches only `firmware/boards/<name>/`, `src/board/<name>/` and `platformio.ini` |
+| Board wiring in `firmware/boards/<name>/board.h` | One pure-data header per board name, selected by include path; no source file names a board or holds a pin |
+| Null objects for absent hardware | A devkit has no camera or screen; `503` and a blank display fall out of the same contract without route branches |
+| Interfaces only at a real seam | `CameraPort` and `DisplayPort` each have a real and a Null implementation; `GpioController` stays concrete in `main.cpp` |
 
 ## Known limits
 
@@ -377,14 +512,21 @@ or a DHCP reservation is the only way in.
   release, and the first that accepts the Python 3.14/3.15 that Homebrew's
   PlatformIO runs on. Older `55.03.x` releases stop at Python 3.13, which is
   why the whole repository moved to this pin.
+- Board wiring lives only in `firmware/boards/esp32-s3-cam/board.h`: camera
+  pins (OV2640; the adapter uses `CameraController::CUSTOM` + `setPin`), flash
+  LED GPIO 3, OLED pins SDA 41 / SCL 42 at `0x3C`, height 64, and the
+  reserved-pin list. `src/board/esp32-s3-cam/` is the only app code that
+  includes `<board.h>`.
 - The OLED is drawn by the shared `firmware/services/DisplayService`: four
   lines, each line text posted to its own queue in `DisplayController`, with
-  per-line font, visibility and scroll. ApiHTTP's app-local
-  `src/display/WifiDisplay` decides which lines show the title, station
-  address and setup AP and persists the address in NVS `net/ip` through the
-  platform `StorageService`. The app pushes the address (`showStation` on
-  connect, `showSetupAp` when the AP is ready) from `loop()`, so nothing reads
-  the Wi-Fi stack from the display task; main reserves GPIO 41/42.
+  per-line font, visibility and scroll. `DisplayAdapter` configures
+  `DisplayService` from `board.h` and exposes it as `DisplayPort`. ApiHTTP's
+  app-local `src/display/WifiDisplay` decides which lines show the title,
+  station address and setup AP and persists the address in NVS `net/ip`
+  through the platform `StorageService`. The app pushes the address
+  (`showStation` on connect, `showSetupAp` when the AP is ready) from `loop()`,
+  so nothing reads the Wi-Fi stack from the display task; `main.cpp` reserves
+  `Board::reservedPins`, which includes GPIO 41/42.
 - The settings schema is not defined here. `firmware/services/CameraSettings`
   owns the fourteen keys, their ranges, defaults and codecs, and ApiBLE links
   the same library. The HTTP layer only chooses JSON as its encoding and maps
@@ -393,7 +535,9 @@ or a DHCP reservation is the only way in.
   store. A refused write is reported as `storage_failed` rather than rolled
   back, because the sensor cannot be restored to a state the user did not ask
   for; the reply says the change is live but not durable.
-- The flash LED is GPIO 3 on this board, from the `NULLLAB_ESP32S3_CAM` preset.
+- The flash LED is GPIO 3 on this board (`board_profile::CAM_LED`), and the
+  flash exposure pair plus all other camera settings are applied by
+  `CameraAdapter`; `CameraService` holds no sensor or pin knowledge.
 - `size` is stored as a `CameraController::FrameSize` number. Arduino core 3.x
   inserted two sizes into the esp32-camera enum, so `CameraSettingsStore` shifts
   a value written by the core 2.x build once and records that in `size_rev`.

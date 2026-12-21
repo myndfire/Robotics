@@ -6,6 +6,7 @@ and two layers of reusable libraries.
 ```
 firmware/
 ├── apps/            # Flashable PlatformIO apps (main.cpp + platformio.ini)
+├── boards/          # Pure-data board headers: pins, panel, reserved GPIOs
 ├── services/        # Service libraries (library.json): reusable jobs, no hardware of their own
 └── device_drivers/  # Hardware driver libraries (library.json): hardware only
 ```
@@ -15,11 +16,19 @@ firmware/
 | Directory | Kind | Imported via | Flashable? |
 |---|---|---|---|
 | [`apps/`](apps/) | Applications | — | Yes, upload to the ESP32-S3 |
+| [`boards/`](boards/) | Board data headers (pins, panel, reserved GPIOs) | `build_flags = -I ../../boards/<name>` | No |
 | [`services/`](services/) | Service libraries | `lib_extra_dirs` | No |
 | [`device_drivers/`](device_drivers/) | Hardware driver libraries | `lib_extra_dirs` | No |
 
 Only an app becomes a program on the chip. Services and drivers are compiled into
 an app at build time. You cannot flash a driver on its own.
+
+`boards/` holds one folder per board name, each with a pure-data `board.h`
+(pins and facts only, no code) and a short README. An app's PlatformIO
+environment selects one with `-I ../../boards/<name>`; source files include
+`<board.h>` and never name a board. Board-specific adapters stay in the app.
+For a step-by-step guide to adding a board, see
+[`BoardSupportConfiguration.md`](BoardSupportConfiguration.md).
 
 Apps compose services; services compose drivers. From an app directory under
 `firmware/apps/<App>`, declare the libraries it uses:
@@ -95,6 +104,8 @@ ApiHTTP keeps its own documentation in its own folder, and it links the same
 |---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How the layers fit together and how ApiBLE is designed internally |
 | [`apps/README.md`](apps/README.md) | Flash ApiHTTP from zero: a guided walkthrough |
+| [`boards/esp32-s3-cam/README.md`](boards/esp32-s3-cam/README.md) | ESP32-S3-CAM pin map and board data header |
+| [`BoardSupportConfiguration.md`](BoardSupportConfiguration.md) | Plain-English guide to adding a board |
 | [`services/README.md`](services/README.md) | Reusable service libraries |
 | [`device_drivers/README.md`](device_drivers/README.md) | Hardware driver libraries |
 | [`device_drivers/HARDWARE.md`](device_drivers/HARDWARE.md) | Pin map, wiring, power, audio troubleshooting |

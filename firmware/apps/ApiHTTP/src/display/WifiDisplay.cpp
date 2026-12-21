@@ -1,15 +1,18 @@
 /*
- * WifiDisplay.cpp — ApiHTTP's Wi-Fi lines on the shared display service.
+ * WifiDisplay.cpp — ApiHTTP's Wi-Fi lines on the display port.
  *
- * The service handles queues, fonts, visibility and rendering; this file only
- * decides which addresses go on which line and when to persist them.
+ * The board adapter handles queues, fonts, visibility and rendering; this
+ * file only decides which addresses go on which line and when to persist
+ * them.
  */
 
 #include "display/WifiDisplay.h"
 
+#include <cstdio>
+
 namespace esp32_firmware_apps_apihttp {
 
-WifiDisplay::WifiDisplay(::DisplayService& display)
+WifiDisplay::WifiDisplay(DisplayPort& display)
     : _display(display), _key("ip") {}
 
 bool WifiDisplay::begin(const char* nvsNamespace, const char* key) {
@@ -17,18 +20,18 @@ bool WifiDisplay::begin(const char* nvsNamespace, const char* key) {
 
     // Font first, then text: each line gets at most two posts at boot, so
     // the depth-2 line queues cannot fill before the render task drains them.
-    _display.line(TITLE_LINE).setFont(::DisplayService::Font::Medium);
-    _display.line(TITLE_LINE).text("Wi-Fi IP");
+    _display.setFont(TITLE_LINE, DisplayFont::Medium);
+    _display.text(TITLE_LINE, "Wi-Fi IP");
 
-    _display.line(IP_LINE).setFont(::DisplayService::Font::Large);
-    _display.line(AP_LINE).setFont(::DisplayService::Font::Small);
-    _display.line(SPARE_LINE).setVisible(false);
+    _display.setFont(IP_LINE, DisplayFont::Large);
+    _display.setFont(AP_LINE, DisplayFont::Small);
+    _display.setVisible(SPARE_LINE, false);
 
     const bool opened =
         _store.open((nvsNamespace && *nvsNamespace) ? nvsNamespace : "net");
     if (!opened) {
         Serial.println("WifiDisplay: NVS unavailable; stored IP not loaded");
-        _display.line(IP_LINE).text("no Wi-Fi");
+        _display.text(IP_LINE, "no Wi-Fi");
         return false;
     }
 
@@ -40,7 +43,7 @@ bool WifiDisplay::begin(const char* nvsNamespace, const char* key) {
         stored.trim();
         if (stored.length() > 0 && stored != "0.0.0.0") {
             _storedIp = stored;
-            if (_display.line(IP_LINE).text("%s", stored.c_str())) {
+            if (_display.text(IP_LINE, stored.c_str())) {
                 _stationIp = stored;
                 Serial.printf("WifiDisplay: stored IP %s\n", stored.c_str());
             } else {
@@ -49,7 +52,7 @@ bool WifiDisplay::begin(const char* nvsNamespace, const char* key) {
             return true;
         }
     }
-    _display.line(IP_LINE).text("no Wi-Fi");
+    _display.text(IP_LINE, "no Wi-Fi");
     Serial.println("WifiDisplay: no stored IP yet");
     return true;
 }
@@ -62,7 +65,7 @@ void WifiDisplay::showStation(const String& ip) {
 
     // Only mark the address as shown once the line accepted it, so a dropped
     // update is retried on the next loop pass while Wi-Fi is connected.
-    if (!_display.line(IP_LINE).text("%s", value.c_str())) return;
+    if (!_display.text(IP_LINE, value.c_str())) return;
     _stationIp = value;
 
     // Persist only on change: a steady DHCP lease must not wear the flash, and
@@ -80,10 +83,14 @@ void WifiDisplay::showSetupAp(const String& ip) {
     if (value == _apIp) return;
 
     if (value.length() == 0) {
-        _display.line(AP_LINE).clear();
+        _display.clear(AP_LINE);
         _apIp = value;
-    } else if (_display.line(AP_LINE).text("AP %s", value.c_str())) {
-        _apIp = value;
+    } else {
+        char line[24];
+        snprintf(line, sizeof(line), "AP %s", value.c_str());
+        if (_display.text(AP_LINE, line)) {
+            _apIp = value;
+        }
     }
 }
 

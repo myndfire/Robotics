@@ -199,9 +199,9 @@ void CameraRoutes::_command(const Request& request, HttpReply& reply) {
         String body;
         body.reserve(120);
         body += "{\"ok\":true,\"frame\":{\"width\":";
-        body += String(frame.get()->width);
+        body += String(frame.width());
         body += ",\"height\":";
-        body += String(frame.get()->height);
+        body += String(frame.height());
         body += ",\"bytes\":";
         body += String(static_cast<unsigned>(frame.length()));
         body += "}}";

@@ -2,17 +2,18 @@
 
 #include <Arduino.h>
 
-#include <DisplayService.h>
-
+#include "display/DisplayPort.h"
 #include "platform_services/StorageService/StorageService.h"
 
 namespace esp32_firmware_apps_apihttp {
 
 /*
- * WifiDisplay — what ApiHTTP shows on the four-line OLED.
+ * WifiDisplay — what ApiHTTP shows on the four-line screen.
  *
- * DisplayService (firmware/services) owns the screen, the line queues and the
- * render task; it knows nothing about Wi-Fi.  This class is the app policy:
+ * DisplayPort (src/display) is the board's screen; on the ESP32-S3-CAM the
+ * adapter wraps DisplayService, which owns the panel, line queues and render
+ * task. A board without a screen supplies a no-op port. This class is the app
+ * policy and knows nothing about either:
  *
  *   line 0   Wi-Fi IP                  (title, Medium)
  *   line 1   192.168.1.16              (station address, Large)
@@ -30,7 +31,7 @@ namespace esp32_firmware_apps_apihttp {
 
 class WifiDisplay {
 public:
-    explicit WifiDisplay(::DisplayService& display);
+    explicit WifiDisplay(DisplayPort& display);
 
     /*
      * Configure the four lines and load the stored address.
@@ -53,9 +54,9 @@ private:
     static const uint8_t AP_LINE    = 2;
     static const uint8_t SPARE_LINE = 3;
 
-    ::DisplayService& _display;
-    StorageService    _store;
-    const char*       _key;
+    DisplayPort&   _display;
+    StorageService _store;
+    const char*    _key;
 
     String _stationIp;   // currently shown
     String _storedIp;    // last value written to NVS

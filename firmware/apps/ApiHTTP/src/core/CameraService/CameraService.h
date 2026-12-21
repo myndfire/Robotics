@@ -1,9 +1,10 @@
 /*
  * CameraService.h — camera lifecycle and capture concurrency.
  *
- * Owns the CameraController instance and the mutex that serialises capture and
- * settings changes. It persists nothing: settings arrive through
- * applySettings() and are stored by the shared CameraSettingsStore service.
+ * Composes a CameraPort (the board's camera) and owns the mutex that
+ * serialises capture and settings changes. It persists nothing: settings
+ * arrive through applySettings() and are stored by the shared
+ * CameraSettingsStore service. It knows nothing about the sensor or pins.
  *
  * The important idea is Frame. acquire() returns a Frame that owns the camera
  * buffer AND the capture lock. As long as the Frame is alive, the buffer
@@ -23,12 +24,10 @@
 
 #include <Arduino.h>
 
-#include <CameraController.h>
-
-#include <CameraSettings.h>
-
+#include "core/CameraService/CameraPort.h"
 #include "platform_services/AutoLock/AutoLock.h"
 #include "platform_services/Mutex/Mutex.h"
+#include <CameraSettings.h>
 
 namespace esp32_firmware_apps_apihttp {
 
@@ -66,16 +65,17 @@ public:
         ~Frame();
 
         /* True when a valid buffer is held. */
-        explicit operator bool() const { return _fb != nullptr; }
-
-        camera_fb_t* operator->() const { return _fb; }
-        camera_fb_t* get() const { return _fb; }
+        explicit operator bool() const { return static_cast<bool>(_frame); }
 
         /* JPEG bytes. Null when empty; check operator bool first. */
-        const uint8_t* data() const { return _fb ? _fb->buf : nullptr; }
+        const uint8_t* data() const { return _frame.data; }
 
         /* JPEG length in bytes. Zero when empty. */
-        size_t length() const { return _fb ? _fb->len : 0; }
+        size_t length() const { return _frame.length; }
+
+        /* Frame dimensions in pixels. Zero when empty. */
+        uint16_t width() const { return _frame.width; }
+        uint16_t height() const { return _frame.height; }
 
         CaptureStatus status() const { return _status; }
 
@@ -84,19 +84,20 @@ public:
 
         explicit Frame(CaptureStatus status);
 
-        Frame(CameraController& camera, camera_fb_t* fb,
+        Frame(CameraPort& camera, const CameraFrame& frame,
               CaptureStatus status, AutoLock&& lock);
 
-        CameraController* _camera{nullptr};
-        camera_fb_t*      _fb{nullptr};
-        AutoLock          _lock;
-        CaptureStatus     _status{CaptureStatus::Failed};
+        CameraPort* _camera{nullptr};
+        CameraFrame _frame;
+        AutoLock    _lock;
+        CaptureStatus _status{CaptureStatus::Failed};
     };
 
+    explicit CameraService(CameraPort& camera);
+
     /*
-     * Initialise the camera with the NULLLAB_ESP32S3_CAM pin preset and create
-     * the capture mutex. Returns false when the sensor is missing or PSRAM is
-     * unavailable; the app then serves 503 on /camera/capture.
+     * Start the camera and create the capture mutex. Returns false when the
+     * port has no working camera; the app then serves 503 on /camera/capture.
      */
     bool begin();
 
@@ -129,25 +130,17 @@ public:
     /* True while the flash LED is being held on by setFlash(true). */
     bool flashOn() const { return _flashOn; }
 
-    /* Current sensor settings, read back from the driver. */
+    /* Current sensor settings, read back from the port. */
     CameraSettings settings();
-
-    /* Pins the camera preset owns, so GPIO can reserve them. */
-    uint8_t presetPins(int* out, uint8_t maxCount) const {
-        return _camera.presetPins(out, maxCount);
-    }
 
     /* True when the camera initialised successfully. */
     bool isReady() const { return _ready; }
 
 private:
-    CameraSettings _readFromDriver();
-    bool _applyExposure(bool aec, uint16_t shutter, uint8_t gain);
-
-    CameraController _camera{CameraController::NULLLAB_ESP32S3_CAM};
-    Mutex            _mutex;          // guards capture and settings
-    CameraSettings   _settings;
-    bool             _ready{false};
+    CameraPort&    _camera;
+    Mutex          _mutex;          // guards capture and settings
+    CameraSettings _settings;
+    bool           _ready{false};
 
     // Exposure the user had before setFlash(true), restored by setFlash(false).
     bool     _flashOn{false};

@@ -40,9 +40,10 @@ it says otherwise:
 cd firmware/apps/ApiHTTP
 ```
 
-There is nothing to wire. The camera pins come from the
-`CameraController::NULLLAB_ESP32S3_CAM` preset inside the firmware. If you want
-the pin map anyway, see
+There is nothing to wire. The camera pins come from
+[`firmware/boards/esp32-s3-cam/board.h`](../../boards/esp32-s3-cam/board.h)
+(OV2640); `CameraAdapter` configures the camera driver with them. If you want
+the full pin map, see that file or
 [`device_drivers/HARDWARE.md`](../../device_drivers/HARDWARE.md).
 
 ## Step 1 — Build and flash
@@ -246,16 +247,19 @@ AP 192.168.4.1
 - GPIO 41 and 42 are reserved by the display: a GPIO command for them answers
   `pin_reserved`.
 
-Different wiring, address, or a 128×32 panel: change the constructor in
-[`src/main.cpp`](src/main.cpp):
+Different wiring, address, or a 128×32 panel: change the constants in
+[`firmware/boards/esp32-s3-cam/board.h`](../../boards/esp32-s3-cam/board.h):
 
 ```cpp
-DisplayService display(41, 42, 0x3C, 64);   // 0.96" 128x64, the default here
-DisplayService display(41, 42, 0x3C, 32);   // 128x32 (four 8 px lines)
+inline constexpr uint8_t DISPLAY_SDA     = 41;
+inline constexpr uint8_t DISPLAY_SCL     = 42;
+inline constexpr uint8_t DISPLAY_ADDRESS = 0x3C;
+inline constexpr uint8_t DISPLAY_HEIGHT  = 64;   // 32 for a 128x32 panel
 ```
 
-The screen is drawn by the shared `firmware/services/DisplayService` (four
-lines, one queue per line, built on `DisplayController`). ApiHTTP's own
+`DisplayAdapter` builds the shared `firmware/services/DisplayService` (four
+lines, one queue per line, built on `DisplayController`) from those pins and
+address, and exposes it to the app as `DisplayPort`. ApiHTTP's own
 `src/display/WifiDisplay` is the small Wi-Fi policy layer on top: it picks the
 lines for the title, station address and setup AP, and saves the last address
 in NVS (`net`/`ip`) through the platform `StorageService` only when it changes.

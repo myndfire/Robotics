@@ -16,28 +16,30 @@ namespace esp32_firmware_apps_apihttp {
 
 CameraService::Frame::Frame(CaptureStatus status) : _status(status) {}
 
-CameraService::Frame::Frame(CameraController& camera, camera_fb_t* fb,
+CameraService::Frame::Frame(CameraPort& camera, const CameraFrame& frame,
                            CaptureStatus status, AutoLock&& lock)
-    : _camera(&camera), _fb(fb), _lock(std::move(lock)), _status(status) {}
+    : _camera(&camera), _frame(frame), _lock(std::move(lock)), _status(status) {}
 
 CameraService::Frame::Frame(Frame&& other) noexcept
     : _camera(other._camera),
-      _fb(other._fb),
+      _frame(other._frame),
       _lock(std::move(other._lock)),
       _status(other._status) {
     // The source must not release the same buffer twice.
     other._camera = nullptr;
-    other._fb = nullptr;
+    other._frame = CameraFrame{};
     other._status = CaptureStatus::Failed;
 }
 
 CameraService::Frame::~Frame() {
-    if (_fb && _camera) {
-        _camera->release(_fb);   // body runs before the lock unlocks
+    if (_camera && _frame) {
+        _camera->release(_frame);   // body runs before the lock unlocks
     }
 }
 
 // ── Lifecycle ────────────────────────────────────────────────────────────
+
+CameraService::CameraService(CameraPort& camera) : _camera(camera) {}
 
 bool CameraService::begin() {
     if (!_mutex.begin()) return false;
@@ -48,7 +50,12 @@ bool CameraService::begin() {
     }
 
     _ready = true;
-    _settings = _readFromDriver();
+    CameraSettings current;
+    if (_camera.read(current)) {
+        _settings = current;
+    } else {
+        _settings = CameraSettings{};
+    }
     return true;
 }
 
@@ -68,24 +75,24 @@ CameraService::Frame CameraService::acquire(bool flash, uint32_t timeoutMs) {
     // exposure; only a one-shot flash request toggles the LED here.
     const bool oneShotFlash = flash && !_flashOn;
     if (oneShotFlash) {
-        _camera.flashOn();
+        _camera.setFlash(true);
         vTaskDelay(pdMS_TO_TICKS(FLASH_WARMUP_MS));
         // Buffered frames were captured before the LED was lit; only the
         // flush makes the next capture() take a lit frame.
-        _camera.discardFrames();
+        _camera.discardPending();
     }
 
-    camera_fb_t* fb = _camera.capture();
+    CameraFrame frame = _camera.capture();
 
     if (oneShotFlash) {
-        _camera.flashOff();
+        _camera.setFlash(false);
     }
 
-    if (!fb) {
+    if (!frame) {
         return Frame(CaptureStatus::Failed);
     }
 
-    return Frame(_camera, fb, CaptureStatus::Ok, std::move(lock));
+    return Frame(_camera, frame, CaptureStatus::Ok, std::move(lock));
 }
 
 // ── Settings ─────────────────────────────────────────────────────────────
@@ -97,32 +104,20 @@ bool CameraService::applySettings(const CameraSettings& settings) {
     CameraSettings wanted = settings;
     wanted.sanitize();
 
-    bool ok = true;
-    if (!_camera.setFrameSize(wanted.size))            ok = false;
-    if (!_camera.setJpegQuality(wanted.quality))       ok = false;
-    if (!_camera.setBrightness(wanted.brightness))     ok = false;
-    if (!_camera.setContrast(wanted.contrast))         ok = false;
-    if (!_camera.setSaturation(wanted.saturation))     ok = false;
-    if (!_camera.setSpecialEffect(wanted.effect))      ok = false;
-    if (!_camera.setVFlip(wanted.vflip))               ok = false;
-    if (!_camera.setHFlip(wanted.hflip))               ok = false;
-    if (!_camera.setWhiteBalance(wanted.wb))           ok = false;
-    // Manual exposure. The OV2640/OV3660 keep AEC and AGC separate, so aec off
-    // must disable both auto loops or automatic gain overwrites the manual
-    // gain. Writing shutter/gain while auto is on can leave the sensor at zero
-    // exposure (black frames), so those registers are only touched in manual
-    // mode.
-    if (!_applyExposure(wanted.aec, wanted.shutter, wanted.gain)) ok = false;
+    const bool ok = _camera.apply(wanted);
 
     // Report what the sensor actually holds, not what was requested. Exposure
-    // fields have no driver getters, so seed the read-back with the values we
-    // just applied; otherwise they would silently stay at their old values.
-    _settings = wanted;
-    _settings = _readFromDriver();
+    // fields have no driver getters, so the port carries them from apply().
+    CameraSettings current = wanted;
+    if (_camera.read(current)) {
+        _settings = current;
+    } else {
+        _settings = wanted;
+    }
 
     // The driver queues frames captured before this call; drop them so the
     // next capture reflects the settings just applied.
-    _camera.discardFrames();
+    _camera.discardPending();
     return ok;
 }
 
@@ -132,21 +127,34 @@ bool CameraService::setFlash(bool on, uint32_t timeoutMs) {
 
     if (on == _flashOn) return true;   // already in the requested state
 
+    CameraSettings wanted = _settings;
     if (on) {
         // Remember what to come back to, then use the flash exposure pair.
         _savedAec     = _settings.aec;
         _savedShutter = _settings.shutter;
         _savedGain    = _settings.gain;
 
-        _applyExposure(false, _settings.flashShutter, _settings.flashGain);
-        _camera.flashOn();
-        _camera.discardFrames();
+        wanted.aec     = false;
+        wanted.shutter = _settings.flashShutter;
+        wanted.gain    = _settings.flashGain;
+        _camera.apply(wanted);
+        _camera.setFlash(true);
+        _camera.discardPending();
     } else {
-        _camera.flashOff();
-        _applyExposure(_savedAec, _savedShutter, _savedGain);
-        _camera.discardFrames();
+        _camera.setFlash(false);
+        wanted.aec     = _savedAec;
+        wanted.shutter = _savedShutter;
+        wanted.gain    = _savedGain;
+        _camera.apply(wanted);
+        _camera.discardPending();
     }
 
+    CameraSettings current = wanted;
+    if (_camera.read(current)) {
+        _settings = current;
+    } else {
+        _settings = wanted;
+    }
     _flashOn = on;
     return true;
 }
@@ -155,36 +163,11 @@ CameraSettings CameraService::settings() {
     AutoLock lock(_mutex, pdMS_TO_TICKS(SETTINGS_TIMEOUT_MS));
     if (!lock || !_ready) return _settings;
 
-    _settings = _readFromDriver();
-    return _settings;
-}
-
-bool CameraService::_applyExposure(bool aec, uint16_t shutter, uint8_t gain) {
-    bool ok = true;
-    if (!_camera.setAecMode(aec))                 ok = false;
-    if (!_camera.setAgcMode(aec))                 ok = false;
-    if (!aec) {
-        if (!_camera.setAecValue(shutter))        ok = false;
-        if (!_camera.setAgcGain(gain))            ok = false;
-    }
-    return ok;
-}
-
-CameraSettings CameraService::_readFromDriver() {
-    // Exposure settings have no driver getters, so they are carried over from
-    // the last applied state instead of being invented here.
     CameraSettings current = _settings;
-    current.size       = _camera.getFrameSize();
-    current.quality    = _camera.getJpegQuality();
-    current.brightness = _camera.getBrightness();
-    current.contrast   = _camera.getContrast();
-    current.saturation = _camera.getSaturation();
-    current.effect     = static_cast<uint8_t>(_camera.getSpecialEffect());
-    current.vflip      = _camera.getVFlip();
-    current.hflip      = _camera.getHFlip();
-    current.wb         = _camera.getWhiteBalance();
-    current.sanitize();
-    return current;
+    if (_camera.read(current)) {
+        _settings = current;
+    }
+    return _settings;
 }
 
 } // namespace esp32_firmware_apps_apihttp

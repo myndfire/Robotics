@@ -24,13 +24,13 @@
 #include <Arduino.h>
 #include <WiFi.h>
 
+#include "board/Bsp.h"
 #include "core/CameraService/CameraService.h"
 #include "core/DeviceIdentity/DeviceIdentity.h"
 #include "core/SystemService/SystemService.h"
 #include "core/WifiStation/WifiStation.h"
 #include "http/HttpApi/HttpApi.h"
 #include <CameraSettingsStore.h>
-#include <DisplayService.h>
 #include "display/WifiDisplay.h"
 #include <GpioController.h>
 #include <GpioScheduler.h>
@@ -70,15 +70,14 @@ static void waitForStationMac() {
 GpioScheduler            gpioScheduler;
 GpioController           gpio;
 
-// 0.96" 128x64 SSD1306 (SSD1306, addr 0x3C) on SDA 41 / SCL 42. Change the
-// pins or height here if your panel is wired differently; the service always
-// shows four lines (16 px each on 128x64, 8 px each on 128x32).
-DisplayService           display(41, 42, 0x3C, 64);
-app::WifiDisplay         wifiDisplay(display);
+// The board supplies the camera and screen ports and the pins they own.
+// Wiring lives in firmware/boards/<board>/board.h; this file names no board.
+app::Board               board = app::makeBoard();
+app::WifiDisplay         wifiDisplay(board.display);
 app::DeviceIdentityStore identityStore;
 app::DeviceIdentity      identity;
 app::WifiStation         wifi;
-app::CameraService       camera;
+app::CameraService       camera(board.camera);
 // The settings schema and its NVS adapter are shared with ApiBLE, so they live
 // in firmware/services/CameraSettings and are not in the app namespace.
 CameraSettingsStore      cameraStore;
@@ -103,8 +102,9 @@ void setup() {                       // global: Arduino looks for ::setup
     Serial.printf("ApiHTTP booting as %s\n", identity.id().c_str());
 
     // Before Wi-Fi: show the address saved on the previous boot, so the panel
-    // is useful even when the network is not reachable yet.
-    if (!display.begin()) {
+    // is useful even when the network is not reachable yet. A board without a
+    // screen skips the display warning and still loads the stored address.
+    if (board.display.present() && !board.display.begin()) {
         Serial.println("WARNING: display service failed; the OLED stays blank");
     } else if (!wifiDisplay.begin()) {
         Serial.println("WARNING: Wi-Fi display NVS unavailable; stored IP not loaded");
@@ -122,20 +122,13 @@ void setup() {                       // global: Arduino looks for ::setup
         Serial.println("WARNING: camera settings NVS unavailable; using defaults");
     }
 
-    // GPIO: reserve every camera line before the GPIO store loads, so a stored
-    // mode can never reconfigure a pin the sensor is using.
+    // GPIO: reserve every pin the board's camera and display own before the
+    // GPIO store loads, so a stored mode can never reconfigure a wired pin.
     if (!gpioScheduler.begin()) {
         Serial.println("WARNING: GPIO timer pool failed; timed sets will not work");
     }
-    {
-        int pins[20];
-        const uint8_t count = camera.presetPins(pins, 20);
-        for (uint8_t i = 0; i < count; ++i) {
-            gpio.reservePin(static_cast<uint8_t>(pins[i]));
-        }
-        // The display owns its I2C lines; GPIO commands must not steal them.
-        gpio.reservePin(display.sdaPin());
-        gpio.reservePin(display.sclPin());
+    for (uint8_t i = 0; i < board.reservedPinCount; ++i) {
+        gpio.reservePin(board.reservedPins[i]);
     }
     if (!gpio.begin(&gpioScheduler)) {
         Serial.println("WARNING: GPIO controller failed; /gpio will answer errors");
@@ -164,7 +157,9 @@ void setup() {                       // global: Arduino looks for ::setup
     Serial.printf("  still:     http://%s/camera/capture\n", wifi.ip().c_str());
     Serial.printf("  info:      http://%s/info\n", wifi.ip().c_str());
 
-    if (!camera.begin()) {
+    if (!board.camera.present()) {
+        Serial.println("WARNING: no camera on this board; /camera/capture will return 503");
+    } else if (!camera.begin()) {
         Serial.println("WARNING: camera init failed; /camera/capture will return 503");
     } else if (!camera.applySettings(cameraStore.load())) {
         Serial.println("WARNING: stored camera settings rejected; sensor values kept");

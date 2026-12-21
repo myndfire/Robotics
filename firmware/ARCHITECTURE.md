@@ -96,6 +96,15 @@ flowchart TB
 Only the `Apps` layer is uploaded. The dashed host links are optional clients
 used for testing and automation; the firmware is usable without them.
 
+Board wiring data lives outside the libraries, in
+`firmware/boards/<name>/board.h`: pure constants for pins, panel and reserved
+GPIOs, one folder per board name, selected by an include path in the app's
+PlatformIO environment. Drivers stay generic; ApiHTTP's board adapters under
+`apps/ApiHTTP/src/board/esp32-s3-cam/` are the only app code that reads the
+header (see [`apps/ApiHTTP/DESIGN.md`](apps/ApiHTTP/DESIGN.md)). For a
+step-by-step guide to adding a board, see
+[`BoardSupportConfiguration.md`](BoardSupportConfiguration.md).
+
 ## Build and composition model
 
 Each app is a standalone PlatformIO project. It declares where libraries live
@@ -837,6 +846,7 @@ Adding a flashable app:
 | `apps/ApiBLE/src/ConfigBleModule.h/.cpp` | CF00 service, typed registry, NVS, serial CLI |
 | `apps/MicrophoneDemo/src/main.cpp` | INMP441 level monitor over USB serial |
 | `apps/SpeakerDemo/src/main.cpp` | MAX98357A tone/sweep test over I2S |
+| `boards/` | Pure-data board headers: pins, panel, reserved GPIOs (one folder per board name) |
 | `device_drivers/CameraController/` | OV2640/OV3660 capture, sensor settings, frame buffers |
 | `device_drivers/MicrophoneController/` | INMP441 I2S RX, 24-bit-to-16-bit PCM conversion |
 | `device_drivers/SpeakerController/` | MAX98357A I2S TX, stereo duplication, volume, tones |
