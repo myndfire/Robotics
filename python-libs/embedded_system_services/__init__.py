@@ -17,14 +17,22 @@ from embedded_system_services.api_http import (
     CameraInfo,
     CameraSettings,
 )
+from embedded_system_services.board_hub import (
+    BoardEndpoint,
+    BoardHub,
+    SharedBleSession,
+)
 
 __all__ = [
     "ApiBleClient",
     "ApiHttpClient",
     "ApiHttpError",
+    "BoardEndpoint",
+    "BoardHub",
     "CameraInfo",
     "CameraSettings",
     "Capabilities",
     "CommandResult",
     "GpioController",
+    "SharedBleSession",
 ]

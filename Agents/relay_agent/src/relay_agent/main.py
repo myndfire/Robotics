@@ -19,6 +19,8 @@ from dotenv import load_dotenv
 
 load_dotenv()  # read .env into os.environ before any module imports env vars
 
+from agent_observability import AgentTracing
+
 from relay_agent.agent_factory import create_agent
 from relay_agent.ble import BleSession
 from relay_agent.config import (
@@ -122,7 +124,14 @@ async def main():
         print("  Transport: BLE (ApiBLE)")
         print("  Bluetooth connects lazily on the first hardware command.")
 
-    agent = create_agent(transport, registry)
+    tracing = AgentTracing.from_env(
+        "RELAY_AGENT", default_service_name="relay-agent"
+    )
+    agent = create_agent(
+        transport,
+        registry,
+        observability=tracing.observability if tracing is not None else None,
+    )
     startup = StartupSettings.from_env()
 
     print("  Type 'exit' or 'quit' to stop.")
@@ -156,6 +165,11 @@ async def main():
             await session.close()
         except Exception as exc:
             print(f"Warning: could not close the {transport} session: {exc}")
+        if tracing is not None:
+            try:
+                await tracing.shutdown()
+            except Exception as exc:
+                print(f"Warning: could not flush tracing: {exc}")
 
 
 if __name__ == "__main__":

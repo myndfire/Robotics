@@ -37,6 +37,23 @@ uv sync
 |---|---|---|---|
 | `api_ble` | BLE GATT | ApiBLE | Unified: HardwareControl + Camera + Microphone + Speaker + Config |
 | `api_http` | HTTP | ApiHTTP | Wi-Fi camera: stills, settings, identity, reboot and Wi-Fi reset |
+| `board_hub` | — | — | Shared per-board locks and BLE sessions for multiple agents in one process |
+
+## Shared board coordination
+
+When two specialist agents may talk to the same physical board, create one
+`BoardHub` per process and inject it into both:
+
+```python
+from embedded_system_services import BoardHub
+
+hub = BoardHub()
+# specialists ask hub.lock_for(board_key) and hub.ble_session(device_name)
+await hub.close()
+```
+
+`BoardHub` returns the same lock for equal board keys (`("http", host, port)`
+or `("ble", device_name)`) and one shared BLE session per device name.
 
 ## Usage
 

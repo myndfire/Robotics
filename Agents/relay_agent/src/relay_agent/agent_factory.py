@@ -12,7 +12,7 @@ Only the relay-focused tool set is registered: list, set, timed set, all off.
 A separate gpio_agent will own raw GPIO tools later.
 """
 
-from agent_harness import ManagedAgent
+from agent_harness import ManagedAgent, Observability
 from agent_harness.model_config import ModelConfig
 from agent_harness.prompts import StaticPrompts
 from agent_harness.tools import ToolRegistry
@@ -95,6 +95,7 @@ def _prompt(transport: str, names: dict[str, str]) -> str:
 def create_agent(
     transport: str | None = None,
     registry: RelayRegistry | None = None,
+    observability: Observability | None = None,
 ) -> ManagedAgent:
     """Build a ManagedAgent for the selected transport.
 
@@ -107,6 +108,7 @@ def create_agent(
                                       http://localhost:11434/v1)
         RELAY_AGENT_EXTRA_HEADERS  — extra endpoint headers (JSON object)
         RELAY_AGENT_THINKING_LEVEL — thinking level (default: low)
+        RELAY_AGENT_OTEL_*         — per-agent OTEL trace settings
     """
     mode = resolve_transport(transport)
     model = ModelSettings.from_env()
@@ -169,7 +171,7 @@ def create_agent(
     if model.extra_headers:
         model_settings["extra_headers"] = model.extra_headers
 
-    return (
+    agent = (
         ManagedAgent(deps_type=deps_type)
         .with_model(
             ModelConfig(
@@ -183,3 +185,7 @@ def create_agent(
         .with_tools(ToolRegistry().add_many(*tools))
         .with_prompts(StaticPrompts(system_prompt))
     )
+    if observability is not None:
+        agent = agent.with_observability(observability)
+    agent.get_agent().name = "relay"
+    return agent

@@ -38,6 +38,25 @@ requires-dist = [
 ]
 
 [[package]]
+name = "agent-observability"
+version = "1.0.0"
+source = { editable = "../Observability" }
+dependencies = [
+    { name = "agent-harness" },
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-otlp-proto-grpc" },
+    { name = "opentelemetry-sdk" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "agent-harness", editable = "../../../pydanticai-fluent/agent_harness" },
+    { name = "opentelemetry-api", specifier = "==1.44.0" },
+    { name = "opentelemetry-exporter-otlp-proto-grpc", specifier = "==1.44.0" },
+    { name = "opentelemetry-sdk", specifier = "==1.44.0" },
+]
+
+[[package]]
 name = "aio-pika"
 version = "10.0.1"
 source = { registry = "https://pypi.org/simple" }
@@ -223,12 +242,14 @@ version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "agent-harness" },
+    { name = "agent-observability" },
     { name = "embedded-system-services" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "agent-harness", editable = "../../../pydanticai-fluent/agent_harness" },
+    { name = "agent-observability", editable = "../Observability" },
     { name = "embedded-system-services", editable = "../../python-libs" },
 ]
 

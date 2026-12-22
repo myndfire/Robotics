@@ -16,7 +16,7 @@ is registered per process, which also keeps the dependencies type simple.
 import json
 import os
 
-from agent_harness import ManagedAgent
+from agent_harness import ManagedAgent, Observability
 from agent_harness.model_config import ModelConfig
 from agent_harness.prompts import StaticPrompts
 from agent_harness.tools import ToolRegistry
@@ -267,7 +267,10 @@ def _prompt(transport: str, names: dict[str, str]) -> str:
     )
 
 
-def create_agent(transport: str | None = None) -> ManagedAgent:
+def create_agent(
+    transport: str | None = None,
+    observability: Observability | None = None,
+) -> ManagedAgent:
     """Build a ManagedAgent for the selected transport.
 
     Environment:
@@ -282,6 +285,7 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
         CAMERA_AGENT_EXTRA_HEADERS  — extra endpoint headers (JSON object)
         CAMERA_AGENT_THINKING_LEVEL — thinking level (default: low)
         CAMERA_AGENT_GPIO_DEVICES   — named GPIO devices (JSON)
+        CAMERA_AGENT_OTEL_*         — per-agent OTEL trace settings
     """
     mode = _transport(transport)
 
@@ -394,7 +398,7 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
     if extra_headers:
         model_settings["extra_headers"] = extra_headers
 
-    return (
+    agent = (
         ManagedAgent(deps_type=deps_type)
         .with_model(
             ModelConfig(
@@ -408,3 +412,7 @@ def create_agent(transport: str | None = None) -> ManagedAgent:
         .with_tools(ToolRegistry().add_many(*tools))
         .with_prompts(StaticPrompts(system_prompt))
     )
+    if observability is not None:
+        agent = agent.with_observability(observability)
+    agent.get_agent().name = "camera"
+    return agent

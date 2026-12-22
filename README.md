@@ -45,8 +45,10 @@ Robotics/
 ├── python-libs/               ← host-side Python clients (ApiBleClient, ApiHttpClient)
 ├── test/host/                 ← hardware integration tests
 └── Agents/
+    ├── Observability/         ← host-side per-agent OpenTelemetry tracing
     ├── camera_agent/          ← LLM agent with camera and GPIO tools
-    └── relay_agent/           ← LLM agent with relay-only tools
+    ├── relay_agent/           ← LLM agent with relay-only tools
+    └── vision_orchestrator_agent/ ← thin orchestrator delegating to both agents
 ```
 
 ## Prerequisites
@@ -113,8 +115,10 @@ uv run python -m camera_agent.main
 | **Apps** | C++ | `firmware/apps/` | ESP32-S3 | Complete flashable programs |
 | **Host library** | Python | `python-libs/` | Laptop | BLE and HTTP clients for the firmware |
 | **Host tests** | Python | `test/host/` | Laptop | Integration tests against real hardware |
+| **Observability** | Python | `Agents/Observability/` | Laptop | Host-side OpenTelemetry tracing helpers for the agents |
 | **AI agent** | Python | `Agents/camera_agent/` | Laptop | LLM camera and GPIO control in natural language |
 | **AI agent** | Python | `Agents/relay_agent/` | Laptop | LLM relay control in natural language |
+| **AI agent** | Python | `Agents/vision_orchestrator_agent/` | Laptop | Thin orchestrator delegating camera and relay tasks to the two specialist agents |
 
 Only an **app** becomes a program on the chip. Drivers and services are libraries
 compiled into an app at build time; you never flash them on their own.
@@ -160,8 +164,10 @@ TF card is unused.
 | [`firmware/device_drivers/README.md`](firmware/device_drivers/README.md) | Hardware driver libraries |
 | [`python-libs/README.md`](python-libs/README.md) | The Python clients: install, async usage, API reference |
 | [`test/host/README.md`](test/host/README.md) | Integration tests for the BLE apps |
+| [`Agents/Observability/README.md`](Agents/Observability/README.md) | Host-side per-agent OpenTelemetry tracing: configuration, lifecycle, tests |
 | [`Agents/camera_agent/README.md`](Agents/camera_agent/README.md) | The camera AI agent: setup, tools, troubleshooting |
 | [`Agents/relay_agent/README.md`](Agents/relay_agent/README.md) | The relay AI agent: setup, tools, troubleshooting |
+| [`Agents/vision_orchestrator_agent/README.md`](Agents/vision_orchestrator_agent/README.md) | The vision orchestrator: delegation, board topology, setup |
 
 ## Using this repository elsewhere
 

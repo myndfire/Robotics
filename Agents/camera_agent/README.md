@@ -156,6 +156,10 @@ CAMERA_AGENT_VISION_MODEL=gemma4:e4b-mlx
 
 CAMERA_AGENT_GPIO_DEVICES={"motor":{"pin":14,"active_high":true}}
 CAMERA_AGENT_DEBUG=0
+
+# Host-side tracing: OTLP gRPC, traces only, enabled by default.
+# Set CAMERA_AGENT_OTEL_ENABLED=0 to opt out.
+# CAMERA_AGENT_OTEL_ENABLED=1
 ```
 
 ### 4. Install dependencies
@@ -164,8 +168,9 @@ CAMERA_AGENT_DEBUG=0
 uv sync
 ```
 
-The two local packages (`agent-harness` and `embedded-system-services`) are
-editable dependencies from sibling checkouts; see `pyproject.toml`.
+The local packages (`agent-harness`, `agent-observability`, and
+`embedded-system-services`) are editable path dependencies; see
+`pyproject.toml`.
 
 ### 5. Run the agent
 
@@ -252,6 +257,12 @@ once per photo with a distinct `output_path` and that shot's `settings` object.
 | `CAMERA_AGENT_SHUTTER` | unset | Optional capture exposure override (lower = less motion blur, darker). When unset, captures keep the stored NVS value |
 | `CAMERA_AGENT_GAIN` | unset | Optional capture gain override (higher = brighter, noisier). When unset, captures keep the stored NVS value |
 | `CAMERA_AGENT_DEBUG` | `0` | Tool execution logging (1/true/yes) |
+| `CAMERA_AGENT_OTEL_ENABLED` | `0` | Enable host-side OTLP trace export (1/true/yes). See [OpenTelemetry tracing](#opentelemetry-tracing) |
+| `CAMERA_AGENT_OTEL_ENDPOINT` | `http://localhost:4317` | OTLP gRPC collector endpoint (`http://`, `https://`, or `host:port`) |
+| `CAMERA_AGENT_OTEL_SERVICE_NAME` | `camera-agent` | OTel `service.name` resource attribute |
+| `CAMERA_AGENT_OTEL_HEADERS` | `{}` | Optional OTLP gRPC headers as a JSON object |
+| `CAMERA_AGENT_OTEL_SAMPLE_RATE` | `1.0` | Trace sampling ratio from `0.0` to `1.0` |
+| `CAMERA_AGENT_OTEL_INCLUDE_CONTENT` | `0` | Capture prompt, completion, and tool content in spans (1/true/yes). Stored as plain text in the collector |
 | `CAMERA_AGENT_DEVICE` | `ApiBLE` | **BLE mode only** — device name to scan for |
 | `CAMERA_AGENT_BLE_MTU` | `517` | **BLE mode only** — local ATT MTU cap |
 | `CAMERA_AGENT_CHUNK_DELAY_MS` | `2` | **BLE mode only** — notify chunk delay |
@@ -270,6 +281,46 @@ Photo saved to snapshot.jpg (5619 bytes)
 Useful for confirming the model calls tools, seeing the arguments it chooses,
 and comparing capture latency with vision latency.
 
+## OpenTelemetry tracing
+
+Host-side tracing is enabled by default (set `CAMERA_AGENT_OTEL_ENABLED=0` to
+opt out). When enabled, the camera agent exports
+PydanticAI agent, model, and tool spans over OTLP gRPC to a collector (traces
+only — no log or metric exporters are configured). Prompt and tool content
+capture is off by default (`include_content=False`); set
+`CAMERA_AGENT_OTEL_INCLUDE_CONTENT=1` to capture prompts, completions, tool
+arguments, and tool results (stored as plain text in the collector). Each agent process builds
+its own isolated `TracerProvider`; no global provider is registered, and the
+provider is flushed and shut down when the CLI exits or a specialist closes.
+
+The `CAMERA_AGENT_OTEL_*` settings are independent from the relay and
+orchestrator tracing settings, so you can enable or sample them separately. The
+agent is instrumented under the PydanticAI agent name `camera`.
+
+| Variable | Default | Options / accepted values | Validation | Example |
+|---|---|---|---|---|
+| `CAMERA_AGENT_OTEL_ENABLED` | `1` (on when unset) | `1`, `true`, `yes` (case-insensitive, trimmed) enable; any other value including `0`, `false`, or empty disables. An unset variable is enabled; set `=0` to opt out | When disabled, the other `CAMERA_AGENT_OTEL_*` variables are not parsed, so malformed values cannot fail startup | `CAMERA_AGENT_OTEL_ENABLED=0` (opt out) |
+| `CAMERA_AGENT_OTEL_ENDPOINT` | `http://localhost:4317` | OTLP gRPC collector endpoint as `http://host:port`, `https://host:port`, or bare `host:port` (assumes `http://`). Host and explicit port are required; paths, queries, and fragments are rejected. `http://` uses plaintext gRPC; `https://` uses TLS. Surrounding whitespace and a trailing `/` are normalized away | Enabled only. An unsupported scheme, missing host/port, invalid port, or path/query/fragment fails startup with `ValueError` naming the variable. Empty/unset falls back to the default | `CAMERA_AGENT_OTEL_ENDPOINT=localhost:4317` or `CAMERA_AGENT_OTEL_ENDPOINT=https://collector.example.com:4317` |
+| `CAMERA_AGENT_OTEL_SERVICE_NAME` | `camera-agent` | Non-empty string (trimmed) used as the OTel resource `service.name` | Enabled only. Empty/whitespace/unset falls back to `camera-agent`; no value is rejected beyond that fallback | `CAMERA_AGENT_OTEL_SERVICE_NAME=camera-agent-dev` |
+| `CAMERA_AGENT_OTEL_HEADERS` | `{}` (no headers) | Single-line JSON object mapping header names to values, e.g. authentication metadata. Keys and values are converted to strings | Enabled only. Invalid JSON or a non-object value (array, string, number, null) fails startup with `ValueError` naming the variable. Empty/unset falls back to `{}` | `CAMERA_AGENT_OTEL_HEADERS={"authorization":"Bearer <token>","x-tenant":"demo"}` |
+| `CAMERA_AGENT_OTEL_SAMPLE_RATE` | `1.0` (sample all) | Floating-point number from `0.0` to `1.0` inclusive. `0.0` exports no spans, `1.0` exports all, intermediate values sample that fraction with `TraceIdRatioBased` | Enabled only. A non-numeric value, `NaN`, or a value outside `0.0`–`1.0` fails startup with `ValueError` naming the variable. Empty/unset falls back to `1.0` | `CAMERA_AGENT_OTEL_SAMPLE_RATE=0.25` |
+| `CAMERA_AGENT_OTEL_INCLUDE_CONTENT` | `0` (off) | `1`, `true`, `yes` (case-insensitive, trimmed) enable prompt, completion, tool argument, and tool result capture (`include_content=True`); any other value including `0`, `false`, or empty disables it. Captured content is stored as plain text in the collector | Enabled only. Falsy or malformed values disable content capture; they do not fail startup | `CAMERA_AGENT_OTEL_INCLUDE_CONTENT=1` |
+
+Example `.env` block for a local OTLP gRPC collector on `localhost:4317`:
+
+```bash
+CAMERA_AGENT_OTEL_ENABLED=1
+CAMERA_AGENT_OTEL_ENDPOINT=http://localhost:4317
+CAMERA_AGENT_OTEL_SERVICE_NAME=camera-agent
+CAMERA_AGENT_OTEL_HEADERS={}
+CAMERA_AGENT_OTEL_SAMPLE_RATE=1.0
+# Optional: capture prompts, completions, and tool arguments/results.
+# CAMERA_AGENT_OTEL_INCLUDE_CONTENT=1
+```
+
+See [`Agents/Observability/README.md`](../Observability/README.md) for the shared
+package, validation rules, and offline checks.
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
@@ -287,6 +338,8 @@ and comparing capture latency with vision latency.
 | `GPIO X is not configured` | Call the configure tool with `in`/`ain` before reading |
 | Timed final state not observed | The tool returns after the device accepts the timer; it applies the final state later |
 | Other commands wait during a series | One request at a time; the shared session lock is held for the series |
+| `CAMERA_AGENT_OTEL_*` validation error at startup | Check `CAMERA_AGENT_OTEL_ENDPOINT` (host + port, no path), `..._HEADERS` (JSON object), and `..._SAMPLE_RATE` (`0.0`–`1.0`). To skip tracing entirely, set `CAMERA_AGENT_OTEL_ENABLED=0`; the other variables are then ignored |
+| No camera traces appear | Confirm `CAMERA_AGENT_OTEL_ENABLED` is not `0` (unset means on), the collector is listening at `CAMERA_AGENT_OTEL_ENDPOINT`, `CAMERA_AGENT_OTEL_SAMPLE_RATE` is above `0`, and the CLI exited cleanly so spans were flushed |
 
 BLE-specific symptoms are in [`README.ApiBLE.md`](README.ApiBLE.md#troubleshooting).
 
@@ -335,6 +388,7 @@ with open("existing_photo.jpg", "rb") as f:
 | Project | Relationship |
 |---|---|
 | [pydanticai-fluent](https://github.com/myndfire/pydanticai-fluent) | Agent framework (`agent-harness`) |
+| [`Agents/Observability`](../Observability/README.md) | Host-side per-agent OpenTelemetry tracing (`agent-observability`) |
 | [Robotics/firmware](https://github.com/myndfire/Robotics) | ESP32-S3 firmware (ApiHTTP, ApiBLE, drivers) |
 | [Robotics/python-libs](https://github.com/myndfire/Robotics/tree/main/python-libs) | Client libraries (`embedded-system-services`) |
 

@@ -151,6 +151,10 @@ RELAY_AGENT_API_KEY=ollama
 
 RELAY_AGENT_RELAYS={"pump":{"pin":14,"active_high":true,"description":"Water pump"}}
 RELAY_AGENT_DEBUG=0
+
+# Host-side tracing: OTLP gRPC, traces only, enabled by default.
+# Set RELAY_AGENT_OTEL_ENABLED=0 to opt out.
+# RELAY_AGENT_OTEL_ENABLED=1
 ```
 
 ### 5. Install dependencies
@@ -159,8 +163,9 @@ RELAY_AGENT_DEBUG=0
 uv sync
 ```
 
-The two local packages (`agent-harness` and `embedded-system-services`) are
-editable dependencies from sibling checkouts; see `pyproject.toml`.
+The local packages (`agent-harness`, `agent-observability`, and
+`embedded-system-services`) are editable path dependencies; see
+`pyproject.toml`.
 
 ### 6. Run the agent
 
@@ -220,6 +225,12 @@ tool set is relay-focused only; raw GPIO tools live in a future separate
 | `RELAY_AGENT_THINKING_LEVEL` | `low` | Thinking/reasoning level (`minimal`/`low`/`medium`/`high`/`xhigh`, `false` to disable) |
 | `RELAY_AGENT_EXTRA_HEADERS` | unset | Extra endpoint headers as a JSON object |
 | `RELAY_AGENT_DEBUG` | `0` | Tool execution logging (1/true/yes) |
+| `RELAY_AGENT_OTEL_ENABLED` | `0` | Enable host-side OTLP trace export (1/true/yes). See [OpenTelemetry tracing](#opentelemetry-tracing) |
+| `RELAY_AGENT_OTEL_ENDPOINT` | `http://localhost:4317` | OTLP gRPC collector endpoint (`http://`, `https://`, or `host:port`) |
+| `RELAY_AGENT_OTEL_SERVICE_NAME` | `relay-agent` | OTel `service.name` resource attribute |
+| `RELAY_AGENT_OTEL_HEADERS` | `{}` | Optional OTLP gRPC headers as a JSON object |
+| `RELAY_AGENT_OTEL_SAMPLE_RATE` | `1.0` | Trace sampling ratio from `0.0` to `1.0` |
+| `RELAY_AGENT_OTEL_INCLUDE_CONTENT` | `0` | Capture prompt, completion, and tool content in spans (1/true/yes). Stored as plain text in the collector |
 | `RELAY_AGENT_DEVICE` | `ApiBLE` | **BLE mode only** — device name to scan for |
 
 ## Startup relay initialization
@@ -248,6 +259,46 @@ starts; later commands will retry.
 pump turned on (GPIO 14 = 1)
 ```
 
+## OpenTelemetry tracing
+
+Host-side tracing is enabled by default (set `RELAY_AGENT_OTEL_ENABLED=0` to
+opt out). When enabled, the relay agent exports
+PydanticAI agent, model, and tool spans over OTLP gRPC to a collector (traces
+only — no log or metric exporters are configured). Prompt and tool content
+capture is off by default (`include_content=False`); set
+`RELAY_AGENT_OTEL_INCLUDE_CONTENT=1` to capture prompts, completions, tool
+arguments, and tool results (stored as plain text in the collector). Each agent process builds
+its own isolated `TracerProvider`; no global provider is registered, and the
+provider is flushed and shut down when the CLI exits or a specialist closes.
+
+The `RELAY_AGENT_OTEL_*` settings are independent from the camera and
+orchestrator tracing settings, so you can enable or sample them separately. The
+agent is instrumented under the PydanticAI agent name `relay`.
+
+| Variable | Default | Options / accepted values | Validation | Example |
+|---|---|---|---|---|
+| `RELAY_AGENT_OTEL_ENABLED` | `1` (on when unset) | `1`, `true`, `yes` (case-insensitive, trimmed) enable; any other value including `0`, `false`, or empty disables. An unset variable is enabled; set `=0` to opt out | When disabled, the other `RELAY_AGENT_OTEL_*` variables are not parsed, so malformed values cannot fail startup | `RELAY_AGENT_OTEL_ENABLED=0` (opt out) |
+| `RELAY_AGENT_OTEL_ENDPOINT` | `http://localhost:4317` | OTLP gRPC collector endpoint as `http://host:port`, `https://host:port`, or bare `host:port` (assumes `http://`). Host and explicit port are required; paths, queries, and fragments are rejected. `http://` uses plaintext gRPC; `https://` uses TLS. Surrounding whitespace and a trailing `/` are normalized away | Enabled only. An unsupported scheme, missing host/port, invalid port, or path/query/fragment fails startup with `ValueError` naming the variable. Empty/unset falls back to the default | `RELAY_AGENT_OTEL_ENDPOINT=localhost:4317` or `RELAY_AGENT_OTEL_ENDPOINT=https://collector.example.com:4317` |
+| `RELAY_AGENT_OTEL_SERVICE_NAME` | `relay-agent` | Non-empty string (trimmed) used as the OTel resource `service.name` | Enabled only. Empty/whitespace/unset falls back to `relay-agent`; no value is rejected beyond that fallback | `RELAY_AGENT_OTEL_SERVICE_NAME=relay-agent-dev` |
+| `RELAY_AGENT_OTEL_HEADERS` | `{}` (no headers) | Single-line JSON object mapping header names to values, e.g. authentication metadata. Keys and values are converted to strings | Enabled only. Invalid JSON or a non-object value (array, string, number, null) fails startup with `ValueError` naming the variable. Empty/unset falls back to `{}` | `RELAY_AGENT_OTEL_HEADERS={"authorization":"Bearer <token>","x-tenant":"demo"}` |
+| `RELAY_AGENT_OTEL_SAMPLE_RATE` | `1.0` (sample all) | Floating-point number from `0.0` to `1.0` inclusive. `0.0` exports no spans, `1.0` exports all, intermediate values sample that fraction with `TraceIdRatioBased` | Enabled only. A non-numeric value, `NaN`, or a value outside `0.0`–`1.0` fails startup with `ValueError` naming the variable. Empty/unset falls back to `1.0` | `RELAY_AGENT_OTEL_SAMPLE_RATE=0.25` |
+| `RELAY_AGENT_OTEL_INCLUDE_CONTENT` | `0` (off) | `1`, `true`, `yes` (case-insensitive, trimmed) enable prompt, completion, tool argument, and tool result capture (`include_content=True`); any other value including `0`, `false`, or empty disables it. Captured content is stored as plain text in the collector | Enabled only. Falsy or malformed values disable content capture; they do not fail startup | `RELAY_AGENT_OTEL_INCLUDE_CONTENT=1` |
+
+Example `.env` block for a local OTLP gRPC collector on `localhost:4317`:
+
+```bash
+RELAY_AGENT_OTEL_ENABLED=1
+RELAY_AGENT_OTEL_ENDPOINT=http://localhost:4317
+RELAY_AGENT_OTEL_SERVICE_NAME=relay-agent
+RELAY_AGENT_OTEL_HEADERS={}
+RELAY_AGENT_OTEL_SAMPLE_RATE=1.0
+# Optional: capture prompts, completions, and tool arguments/results.
+# RELAY_AGENT_OTEL_INCLUDE_CONTENT=1
+```
+
+See [`Agents/Observability/README.md`](../Observability/README.md) for the shared
+package, validation rules, and offline checks.
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
@@ -266,6 +317,8 @@ pump turned on (GPIO 14 = 1)
 | Other commands wait during `all_relays_off` | One request at a time; the shared session lock is held for the series |
 | `Could not reach the model server` | Ollama not running; start `ollama serve` and check `curl http://localhost:11434/v1/models` |
 | Agent outputs raw JSON instead of calling tools | The text model lacks tool support; `ollama show qwen3.5:9b-mlx` must list `tools` |
+| `RELAY_AGENT_OTEL_*` validation error at startup | Check `RELAY_AGENT_OTEL_ENDPOINT` (host + port, no path), `..._HEADERS` (JSON object), and `..._SAMPLE_RATE` (`0.0`–`1.0`). To skip tracing entirely, set `RELAY_AGENT_OTEL_ENABLED=0`; the other variables are then ignored |
+| No relay traces appear | Confirm `RELAY_AGENT_OTEL_ENABLED` is not `0` (unset means on), the collector is listening at `RELAY_AGENT_OTEL_ENDPOINT`, `RELAY_AGENT_OTEL_SAMPLE_RATE` is above `0`, and the CLI exited cleanly so spans were flushed |
 
 ## Development
 
@@ -295,6 +348,7 @@ is rejected. See [`tests/README.md`](tests/README.md).
 | Project | Relationship |
 |---|---|
 | [pydanticai-fluent](https://github.com/myndfire/pydanticai-fluent) | Agent framework (`agent-harness`) |
+| [`Agents/Observability`](../Observability/README.md) | Host-side per-agent OpenTelemetry tracing (`agent-observability`) |
 | [Robotics/firmware](https://github.com/myndfire/Robotics) | ESP32-S3 firmware (ApiHTTP, ApiBLE, drivers) |
 | [Robotics/python-libs](https://github.com/myndfire/Robotics/tree/main/python-libs) | Client libraries (`embedded-system-services`) |
 | [`Agents/camera_agent`](../camera_agent/README.md) | Camera + GPIO agent this package mirrors |

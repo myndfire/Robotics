@@ -1,0 +1,25 @@
+[project]
+name = "vision-orchestrator-agent"
+version = "1.0.0"
+requires-python = ">=3.14"
+dependencies = [
+    "agent-harness",
+    "agent-observability",
+    "embedded-system-services",
+    "camera-agent",
+    "relay-agent",
+]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.uv.sources]
+agent-harness = { path = "../../../pydanticai-fluent/agent_harness", editable = true }
+agent-observability = { path = "../Observability", editable = true }
+embedded-system-services = { path = "../../python-libs", editable = true }
+camera-agent = { path = "../camera_agent", editable = true }
+relay-agent = { path = "../relay_agent", editable = true }

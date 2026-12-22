@@ -30,6 +30,7 @@ class HttpDevice:
         expected_id: str | None = None,
         timeout: float | None = None,
     ):
+        owns_client = client is None
         if client is None:
             resolved_host = host or os.getenv("CAMERA_AGENT_HTTP_HOST", "")
             if not resolved_host:
@@ -46,7 +47,7 @@ class HttpDevice:
                 ),
             )
         self._client = client
-        self._owns_client = client is not None
+        self._owns_client = owns_client
         self._lock = asyncio.Lock()
 
     @property

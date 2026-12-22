@@ -18,6 +18,8 @@ from dotenv import load_dotenv
 
 load_dotenv()  # read .env into os.environ before any module imports env vars
 
+from agent_observability import AgentTracing
+
 from camera_agent.agent_factory import create_agent
 from camera_agent.ble import BleSession
 from camera_agent.http import HttpDevice
@@ -89,7 +91,13 @@ async def main():
         print("Camera Agent")
         print("  Transport: BLE (ApiBLE)")
         print("  Bluetooth connects lazily on the first hardware command.")
-    agent = create_agent(transport)
+    tracing = AgentTracing.from_env(
+        "CAMERA_AGENT", default_service_name="camera-agent"
+    )
+    agent = create_agent(
+        transport,
+        observability=tracing.observability if tracing is not None else None,
+    )
 
     print("  Type 'exit' or 'quit' to stop.")
     print()
@@ -120,6 +128,11 @@ async def main():
             await session.close()
         except Exception as exc:
             print(f"Warning: could not close the {transport} session: {exc}")
+        if tracing is not None:
+            try:
+                await tracing.shutdown()
+            except Exception as exc:
+                print(f"Warning: could not flush tracing: {exc}")
 
 
 if __name__ == "__main__":

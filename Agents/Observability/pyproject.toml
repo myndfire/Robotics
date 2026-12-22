@@ -1,0 +1,21 @@
+[project]
+name = "agent-observability"
+version = "1.0.0"
+description = "Host-side OpenTelemetry tracing for agents in the Robotics workspace."
+requires-python = ">=3.14"
+dependencies = [
+    "agent-harness",
+    "opentelemetry-api==1.44.0",
+    "opentelemetry-sdk==1.44.0",
+    "opentelemetry-exporter-otlp-proto-grpc==1.44.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.uv.sources]
+agent-harness = { path = "../../../pydanticai-fluent/agent_harness", editable = true }

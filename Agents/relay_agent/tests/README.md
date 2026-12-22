@@ -13,8 +13,9 @@ line for each check.
 - The board's address, e.g. `192.168.1.140`, from the serial log's
   `Wi-Fi connected:` line or from `GET /info`
 - Python 3.14+ with [uv](https://docs.astral.sh/uv/) (`brew install uv` on macOS)
-- The two local packages in `pyproject.toml` present on disk:
-  `../../python-libs` and `../../../pydanticai-fluent/agent_harness`
+- The local packages in `pyproject.toml` present on disk:
+  `../../python-libs`, `../Observability`, and
+  `../../../pydanticai-fluent/agent_harness`
 - `RELAY_AGENT_RELAYS` set in your environment or `.env`, matching the relay
   wiring (pin and polarity)
 
