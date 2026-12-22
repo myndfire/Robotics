@@ -1,9 +1,9 @@
 """Relay specialist runtime used by orchestrators.
 
-Owns everything the relay agent needs to run: its ``ManagedAgent``, private
-short-term memory, board endpoint configuration, and board session. Callers
-only use :meth:`RelaySpecialist.ask`; prompts, tools, histories, and hardware
-access stay inside this runtime.
+Owns everything the relay agent needs to run: its ``ManagedAgent``, optional
+private short-term memory, board endpoint configuration, and board session.
+Callers only use :meth:`RelaySpecialist.ask`; prompts, tools, histories, and
+hardware access stay inside this runtime.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from embedded_system_services.board_hub import (
 )
 
 from relay_agent.agent_factory import create_agent
-from relay_agent.config import HttpSettings
+from relay_agent.config import HttpSettings, resolve_memory_enabled
 from relay_agent.http import HttpSession
 from relay_agent.relays import RelayRegistry
 
@@ -62,7 +62,7 @@ class RelaySpecialist:
     def __init__(
         self,
         agent: ManagedAgent,
-        memory: InMemoryProvider,
+        memory: InMemoryProvider | None,
         endpoint: BoardEndpoint,
         session: HttpSession | SharedBleSession,
         hub: BoardHub,
@@ -113,12 +113,14 @@ class RelaySpecialist:
         tracing = AgentTracing.from_env(
             "RELAY_AGENT", default_service_name="relay-agent"
         )
-        memory = InMemoryProvider()
+        memory = InMemoryProvider() if resolve_memory_enabled() else None
         agent = create_agent(
             endpoint.transport,
             RelayRegistry.from_env(),
             observability=tracing.observability if tracing is not None else None,
-        ).with_short_term_memory(memory)
+        )
+        if memory is not None:
+            agent = agent.with_short_term_memory(memory)
         return cls(
             agent=agent,
             memory=memory,
@@ -130,8 +132,9 @@ class RelaySpecialist:
         )
 
     async def ask(self, task: str, conversation_id: str = "default") -> str:
-        """Run one relay task in this specialist's private history."""
+        """Run one relay task, using private history when memory is enabled."""
         session_id = f"relay-{conversation_id}"
+        save_to = [self._memory] if self._memory is not None else None
         async with self._hub.lock_for(self._endpoint.key):
             try:
                 result = await self._agent.run(
@@ -139,7 +142,7 @@ class RelaySpecialist:
                     MessageHistory(),
                     session_id,
                     deps=self._session,
-                    save_to=[self._memory],
+                    save_to=save_to,
                 )
             except Exception as exc:
                 detail = str(exc).strip()

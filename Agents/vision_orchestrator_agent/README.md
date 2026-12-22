@@ -23,7 +23,7 @@ User
 │ Vision Orchestrator Agent                    │
 │  prompt: delegation rules only               │
 │  tools:  ask_camera_agent, ask_relay_agent   │
-│  history: user turns + specialist reports    │
+│  history: optional memory (off by default)   │
 └───────────────┬─────────────────┬───────────┘
                 │                 │
                 ▼                 ▼
@@ -31,7 +31,7 @@ User
    │ Camera specialist  │  │ Relay specialist   │
    │ (camera_agent)     │  │ (relay_agent)      │
    │ full camera tools  │  │ relay tools        │
-   │ private memory     │  │ private memory     │
+   │ memory (opt-in)    │  │ memory (opt-in)    │
    │ own board config   │  │ own board config   │
    └─────────┬──────────┘  └─────────┬──────────┘
              └──────────┬────────────┘
@@ -47,9 +47,9 @@ User
 ### Why delegation
 
 - **Context isolation.** The orchestrator never carries camera setting names,
-  pin maps, or specialist tool schemas. Each specialist owns its own context
-  and remembers its own prior actions under `camera-<conversation>` /
-  `relay-<conversation>`.
+  pin maps, or specialist tool schemas. Each specialist owns its own context;
+  when that specialist's memory flag is enabled, it remembers its own prior
+  actions under `camera-<conversation>` / `relay-<conversation>`.
 - **Full specialist surface.** Delegation reaches everything the camera and
   relay agents can do; nothing is narrowed or duplicated.
 - **Independent boards.** Camera and relay can use different hosts, or even
@@ -102,8 +102,8 @@ src/vision_orchestrator_agent/
 
 Shared/specialist-side pieces:
 
-- `camera_agent/specialist.py` — `CameraSpecialist` owns its agent, private
-  memory, endpoint config, session, and `ask(task, conversation_id)`.
+- `camera_agent/specialist.py` — `CameraSpecialist` owns its agent, optional
+  private memory, endpoint config, session, and `ask(task, conversation_id)`.
 - `relay_agent/specialist.py` — `RelaySpecialist` does the same for relays.
 - `embedded_system_services/board_hub.py` — `BoardEndpoint`, `BoardHub`, and
   `SharedBleSession` own the cross-specialist board coordination.
@@ -187,11 +187,11 @@ capture overrides are read when the camera specialist is built.
   keeps tool-calling choices deterministic; higher values add variation.
   Most providers reject values outside their supported range (commonly 0–2).
 - **Booleans** (`VISION_ORCHESTRATOR_DEBUG`, `CAMERA_AGENT_DEBUG`,
-  `RELAY_AGENT_DEBUG`, `RELAY_AGENT_INIT_RELAYS_OFF`, each `*_OTEL_ENABLED`,
-  and each `*_OTEL_INCLUDE_CONTENT`): `1`, `true` or `yes` (case-insensitive,
-  trimmed) enable; any other explicit value disables. `*_OTEL_ENABLED` defaults
-  to on when unset; set `=0` to opt out. `*_OTEL_INCLUDE_CONTENT` defaults to
-  off.
+  `RELAY_AGENT_DEBUG`, `RELAY_AGENT_INIT_RELAYS_OFF`, each `*_MEMORY_ENABLED`,
+  each `*_OTEL_ENABLED`, and each `*_OTEL_INCLUDE_CONTENT`): `1`, `true` or
+  `yes` (case-insensitive, trimmed) enable; any other explicit value disables.
+  `*_OTEL_ENABLED` defaults to on when unset; set `=0` to opt out.
+  `*_MEMORY_ENABLED` and `*_OTEL_INCLUDE_CONTENT` default to off.
 - **JSON values** (`*_EXTRA_HEADERS`, `*_OTEL_HEADERS`,
   `CAMERA_AGENT_GPIO_DEVICES`, `RELAY_AGENT_RELAYS`): a single-line JSON
   object. Invalid JSON, a non-object value, or a malformed entry fails startup.
@@ -213,7 +213,8 @@ capture overrides are read when the camera specialist is built.
 | `VISION_ORCHESTRATOR_TEMPERATURE` | `0` | Floating-point number (e.g. `0`, `0.2`, `0.7`) | Sampling temperature for the orchestrator. `0` makes delegation choices deterministic; higher values allow more varied phrasing and choices. A non-numeric value fails startup. |
 | `VISION_ORCHESTRATOR_THINKING_LEVEL` | `low` | `minimal`, `low`, `medium`, `high`, `xhigh`, `false` | Reasoning effort used by the orchestrator model before replies and tool calls. `false` disables thinking where the model supports it. Empty/whitespace falls back to `low`. |
 | `VISION_ORCHESTRATOR_EXTRA_HEADERS` | unset | JSON object of HTTP headers, e.g. `{"X-Example":"value"}` | Extra headers sent with orchestrator model requests. Keys and values are converted to strings. Unset sends no extra headers. |
-| `VISION_ORCHESTRATOR_CONVERSATION_ID` | `default` | Non-empty string (trimmed) | Scopes the in-process session IDs `orchestrator-<id>`, `camera-<id>`, and `relay-<id>` used for private memories. Keep it stable to continue one conversation; change it to isolate specialist memories. Empty/whitespace falls back to `default`. |
+| `VISION_ORCHESTRATOR_CONVERSATION_ID` | `default` | Non-empty string (trimmed) | Scopes the in-process session IDs `orchestrator-<id>`, `camera-<id>`, and `relay-<id>` used when memory is enabled. Keep it stable to continue one conversation; change it to isolate memories. Empty/whitespace falls back to `default`. |
+| `VISION_ORCHESTRATOR_MEMORY_ENABLED` | `0` (off) | `1`, `true`, `yes` enable; anything else disables | Persists the orchestrator's own prompts, delegation calls, and specialist reports across turns in this process under `orchestrator-<conversation>`. Does not enable specialist memory. See [Conversation memory](#conversation-memory). |
 | `VISION_ORCHESTRATOR_DEBUG` | `0` (off) | `1`, `true`, `yes` enable; anything else disables | Enables structured logging of delegation tool calls: arguments, duration, and result/error preview. When off, the decorator adds no logging. |
 
 ### Camera board endpoint
@@ -251,6 +252,7 @@ capture overrides are read when the camera specialist is built.
 | `CAMERA_AGENT_SHUTTER` | unset | Integer exposure value (firmware units) | Default exposure override for captures. Lower = shorter exposure = less motion blur but darker (`150` is a common starting point); higher = brighter with more blur. Unset leaves the stored NVS value. Empty or non-integer fails startup. When set, the value is applied and saved to board NVS by capture tools. |
 | `CAMERA_AGENT_GAIN` | unset | Integer sensor gain value | Default gain override for captures. Higher = brighter but noisier (`20` is a common starting point when paired with a lower shutter); lower = darker and cleaner. Unset leaves the stored NVS value. Empty or non-integer fails startup. When set, the value is applied and saved to board NVS by capture tools. |
 | `CAMERA_AGENT_DEBUG` | `0` (off) | `1`, `true`, `yes` enable; anything else disables | Enables logging of each camera specialist tool call with start/end, arguments, duration, and result/error preview. |
+| `CAMERA_AGENT_MEMORY_ENABLED` | `0` (off) | `1`, `true`, `yes` enable; anything else disables | Persists camera specialist prompts and tool results across delegation calls under `camera-<conversation>`. Disabled starts every delegation with fresh history. |
 
 ### Relay board endpoint
 
@@ -278,6 +280,25 @@ capture overrides are read when the camera specialist is built.
 | `RELAY_AGENT_THINKING_LEVEL` | `low` | `minimal`, `low`, `medium`, `high`, `xhigh`, `false` | Reasoning effort for the relay text model. `false` disables thinking where supported. Empty/whitespace falls back to `low`. |
 | `RELAY_AGENT_EXTRA_HEADERS` | unset | JSON object of HTTP headers, e.g. `{"X-Example":"value"}` | Extra headers sent with relay model requests. Unset sends no extra headers. |
 | `RELAY_AGENT_DEBUG` | `0` (off) | `1`, `true`, `yes` enable; anything else disables | Enables logging of each relay specialist tool call with start/end, arguments, duration, and result/error preview. |
+| `RELAY_AGENT_MEMORY_ENABLED` | `0` (off) | `1`, `true`, `yes` enable; anything else disables | Persists relay specialist prompts and tool results across delegation calls under `relay-<conversation>`. Disabled starts every delegation with fresh history. |
+
+### Conversation memory
+
+Each agent keeps short-term memory off by default, so every new prompt starts
+with a fresh transcript. Enable memory independently per agent:
+
+```dotenv
+VISION_ORCHESTRATOR_MEMORY_ENABLED=1  # orchestrator remembers prior prompts
+CAMERA_AGENT_MEMORY_ENABLED=1         # camera specialist remembers its calls
+RELAY_AGENT_MEMORY_ENABLED=1          # relay specialist remembers its calls
+```
+
+When a flag is enabled, history is stored in memory for the current process
+and keyed by `orchestrator-<conversation>` / `camera-<conversation>` /
+`relay-<conversation>`. Restarting the process clears it, and changing
+`VISION_ORCHESTRATOR_CONVERSATION_ID` isolates a new conversation. Tool calls
+and results inside a single turn are always preserved regardless of these
+flags; the flags control persistence across separate turns.
 
 ### OpenTelemetry tracing
 
@@ -383,8 +404,9 @@ uv run python tests/live_check.py
 ```
 
 Wiring checks (shared locks, shared BLE sessions, thin delegation, the
-two-tool surface, and per-agent tracing attachment) run with no hardware, no
-model, and no collector. Board pings run when endpoints resolve.
+two-tool surface, per-agent memory flags, and per-agent tracing attachment)
+run with no hardware, no model, and no collector. Board pings run when
+endpoints resolve.
 
 `VISION_ORCHESTRATOR_TEST_PROMPT` is test-only: unset or empty skips the
 model-backed check; set it to any non-empty prompt string to run one

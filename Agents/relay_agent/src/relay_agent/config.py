@@ -23,6 +23,11 @@ def _truthy(value: str) -> bool:
     return value.strip().lower() in ("1", "true", "yes")
 
 
+def resolve_memory_enabled() -> bool:
+    """Whether to keep short-term conversation memory (default: off)."""
+    return _truthy(os.getenv("RELAY_AGENT_MEMORY_ENABLED", ""))
+
+
 def resolve_transport(explicit: str | None = None) -> str:
     """Resolve the transport from an explicit value or RELAY_AGENT_TRANSPORT."""
     transport = (explicit or os.getenv("RELAY_AGENT_TRANSPORT", "http")).strip().lower()

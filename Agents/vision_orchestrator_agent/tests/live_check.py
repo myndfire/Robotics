@@ -30,9 +30,12 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from agent_harness.memory import MessageHistory
+from agent_harness.memory import InMemoryProvider, MessageHistory
 from agent_observability import AgentTracing
-from camera_agent.agent_factory import create_agent as create_camera_agent
+from camera_agent.agent_factory import (
+    create_agent as create_camera_agent,
+    resolve_memory_enabled as resolve_camera_memory_enabled,
+)
 from camera_agent.http import HttpDevice
 from camera_agent.specialist import (
     CameraSpecialist,
@@ -40,14 +43,20 @@ from camera_agent.specialist import (
 )
 from embedded_system_services import BoardEndpoint, BoardHub
 from relay_agent.agent_factory import create_agent as create_relay_agent
-from relay_agent.config import HttpSettings
+from relay_agent.config import (
+    HttpSettings,
+    resolve_memory_enabled as resolve_relay_memory_enabled,
+)
 from relay_agent.http import HttpSession
 from relay_agent.specialist import (
     RelaySpecialist,
     resolve_endpoint as resolve_relay_endpoint,
 )
 from vision_orchestrator_agent.agent_factory import create_agent
-from vision_orchestrator_agent.config import resolve_conversation_id
+from vision_orchestrator_agent.config import (
+    resolve_conversation_id,
+    resolve_memory_enabled as resolve_orchestrator_memory_enabled,
+)
 from vision_orchestrator_agent.deps import OrchestratorDeps
 from vision_orchestrator_agent.tools import ask_camera_agent, ask_relay_agent
 
@@ -148,6 +157,92 @@ async def orchestrator_checks() -> None:
         tool_names == ["ask_camera_agent", "ask_relay_agent"],
         f"tools={tool_names}",
     )
+
+
+async def memory_checks() -> None:
+    """Verify memory flags default off and specialists attach memory only on."""
+    resolvers = (
+        ("CAMERA_AGENT", resolve_camera_memory_enabled),
+        ("RELAY_AGENT", resolve_relay_memory_enabled),
+        ("VISION_ORCHESTRATOR", resolve_orchestrator_memory_enabled),
+    )
+    flag_keys = [f"{prefix}_MEMORY_ENABLED" for prefix, _ in resolvers]
+    env_keys = flag_keys + [
+        "CAMERA_AGENT_HTTP_HOST",
+        "CAMERA_AGENT_TRANSPORT",
+        "CAMERA_AGENT_OTEL_ENABLED",
+        "RELAY_AGENT_HTTP_HOST",
+        "RELAY_AGENT_TRANSPORT",
+        "RELAY_AGENT_OTEL_ENABLED",
+        "RELAY_AGENT_RELAYS",
+    ]
+    saved = {key: os.environ.get(key) for key in env_keys}
+    hub = BoardHub()
+    specialists = []
+    try:
+        parse_ok = True
+        for prefix, resolver in resolvers:
+            key = f"{prefix}_MEMORY_ENABLED"
+            os.environ.pop(key, None)
+            parse_ok = parse_ok and resolver() is False
+            for raw in ("1", "true", "TRUE", " yes "):
+                os.environ[key] = raw
+                parse_ok = parse_ok and resolver() is True
+            for raw in ("0", "false", "no", "off", "", "on"):
+                os.environ[key] = raw
+                parse_ok = parse_ok and resolver() is False
+        check(
+            "memory flags",
+            parse_ok,
+            "default off; 1/true/yes enable; other values disable",
+        )
+
+        os.environ["CAMERA_AGENT_HTTP_HOST"] = "127.0.0.1"
+        os.environ["CAMERA_AGENT_TRANSPORT"] = "http"
+        os.environ["CAMERA_AGENT_OTEL_ENABLED"] = "0"
+        os.environ["RELAY_AGENT_HTTP_HOST"] = "127.0.0.1"
+        os.environ["RELAY_AGENT_TRANSPORT"] = "http"
+        os.environ["RELAY_AGENT_OTEL_ENABLED"] = "0"
+        os.environ["RELAY_AGENT_RELAYS"] = ""
+
+        for key in flag_keys:
+            os.environ[key] = "0"
+        camera_off = CameraSpecialist.from_env(hub)
+        relay_off = RelaySpecialist.from_env(hub)
+        specialists.extend((camera_off, relay_off))
+        off_ok = (
+            camera_off._memory is None
+            and getattr(camera_off._agent, "_short_term_memory", None) is None
+            and relay_off._memory is None
+            and getattr(relay_off._agent, "_short_term_memory", None) is None
+        )
+
+        os.environ["CAMERA_AGENT_MEMORY_ENABLED"] = "1"
+        os.environ["RELAY_AGENT_MEMORY_ENABLED"] = "1"
+        camera_on = CameraSpecialist.from_env(hub)
+        relay_on = RelaySpecialist.from_env(hub)
+        specialists.extend((camera_on, relay_on))
+        on_ok = (
+            isinstance(camera_on._memory, InMemoryProvider)
+            and camera_on._agent._short_term_memory is camera_on._memory
+            and isinstance(relay_on._memory, InMemoryProvider)
+            and relay_on._agent._short_term_memory is relay_on._memory
+        )
+        check(
+            "specialist memory wiring",
+            off_ok and on_ok,
+            "memory off attaches no provider; on attaches InMemoryProvider",
+        )
+    except Exception as exc:
+        check("memory flags", False, f"{type(exc).__name__}: {exc}")
+    finally:
+        await _close_quietly(*(specialist.close for specialist in specialists))
+        await _close_quietly(hub.close)
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 async def tracing_checks() -> None:
@@ -306,6 +401,7 @@ async def prompt_check() -> None:
 async def main() -> int:
     await wiring_checks()
     await orchestrator_checks()
+    await memory_checks()
     await tracing_checks()
 
     try:

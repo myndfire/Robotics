@@ -257,6 +257,7 @@ once per photo with a distinct `output_path` and that shot's `settings` object.
 | `CAMERA_AGENT_SHUTTER` | unset | Optional capture exposure override (lower = less motion blur, darker). When unset, captures keep the stored NVS value |
 | `CAMERA_AGENT_GAIN` | unset | Optional capture gain override (higher = brighter, noisier). When unset, captures keep the stored NVS value |
 | `CAMERA_AGENT_DEBUG` | `0` | Tool execution logging (1/true/yes) |
+| `CAMERA_AGENT_MEMORY_ENABLED` | `0` | Opt-in short-term conversation memory (1/true/yes). See [Conversation memory](#conversation-memory) |
 | `CAMERA_AGENT_OTEL_ENABLED` | `0` | Enable host-side OTLP trace export (1/true/yes). See [OpenTelemetry tracing](#opentelemetry-tracing) |
 | `CAMERA_AGENT_OTEL_ENDPOINT` | `http://localhost:4317` | OTLP gRPC collector endpoint (`http://`, `https://`, or `host:port`) |
 | `CAMERA_AGENT_OTEL_SERVICE_NAME` | `camera-agent` | OTel `service.name` resource attribute |
@@ -266,6 +267,16 @@ once per photo with a distinct `output_path` and that shot's `settings` object.
 | `CAMERA_AGENT_DEVICE` | `ApiBLE` | **BLE mode only** — device name to scan for |
 | `CAMERA_AGENT_BLE_MTU` | `517` | **BLE mode only** — local ATT MTU cap |
 | `CAMERA_AGENT_CHUNK_DELAY_MS` | `2` | **BLE mode only** — notify chunk delay |
+
+## Conversation memory
+
+By default each prompt starts with fresh history. Set
+`CAMERA_AGENT_MEMORY_ENABLED=1` to keep short-term memory across prompts in
+the same process under the `camera-session` session ID (and
+`camera-<conversation_id>` when the runtime is used as an orchestrator
+specialist). Memory is in-process only and is lost when the process exits.
+Tool calls and results within the current turn are always kept while that
+turn runs, regardless of this flag.
 
 ## Debug mode
 

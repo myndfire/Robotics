@@ -1,8 +1,8 @@
 """Delegation tools: the orchestrator's only access to the specialists.
 
 Each tool hands a plain-language task to one specialist handle. The specialist
-owns its board settings, session, lock, prompt, tools and private memory; only
-the final text report reaches the orchestrator.
+owns its board settings, session, lock, prompt, tools and optional private
+memory; only the final text report reaches the orchestrator.
 """
 
 from __future__ import annotations

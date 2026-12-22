@@ -225,6 +225,7 @@ tool set is relay-focused only; raw GPIO tools live in a future separate
 | `RELAY_AGENT_THINKING_LEVEL` | `low` | Thinking/reasoning level (`minimal`/`low`/`medium`/`high`/`xhigh`, `false` to disable) |
 | `RELAY_AGENT_EXTRA_HEADERS` | unset | Extra endpoint headers as a JSON object |
 | `RELAY_AGENT_DEBUG` | `0` | Tool execution logging (1/true/yes) |
+| `RELAY_AGENT_MEMORY_ENABLED` | `0` | Opt-in short-term conversation memory (1/true/yes). See [Conversation memory](#conversation-memory) |
 | `RELAY_AGENT_OTEL_ENABLED` | `0` | Enable host-side OTLP trace export (1/true/yes). See [OpenTelemetry tracing](#opentelemetry-tracing) |
 | `RELAY_AGENT_OTEL_ENDPOINT` | `http://localhost:4317` | OTLP gRPC collector endpoint (`http://`, `https://`, or `host:port`) |
 | `RELAY_AGENT_OTEL_SERVICE_NAME` | `relay-agent` | OTel `service.name` resource attribute |
@@ -247,6 +248,16 @@ launch: "off" is LOW for an active-high relay and HIGH for an active-low relay.
 
 If the board is unreachable at startup, the agent prints a warning and still
 starts; later commands will retry.
+
+## Conversation memory
+
+By default each prompt starts with fresh history. Set
+`RELAY_AGENT_MEMORY_ENABLED=1` to keep short-term memory across prompts in
+the same process under the `relay-session` session ID (and
+`relay-<conversation_id>` when the runtime is used as an orchestrator
+specialist). Memory is in-process only and is lost when the process exits.
+Tool calls and results within the current turn are always kept while that
+turn runs, regardless of this flag.
 
 ## Debug mode
 

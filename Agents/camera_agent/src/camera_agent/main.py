@@ -20,10 +20,10 @@ load_dotenv()  # read .env into os.environ before any module imports env vars
 
 from agent_observability import AgentTracing
 
-from camera_agent.agent_factory import create_agent
+from camera_agent.agent_factory import create_agent, resolve_memory_enabled
 from camera_agent.ble import BleSession
 from camera_agent.http import HttpDevice
-from agent_harness.memory import MessageHistory
+from agent_harness.memory import InMemoryProvider, MessageHistory
 
 
 _DEFAULT_BASE_URL = "http://localhost:11434/v1"
@@ -94,10 +94,13 @@ async def main():
     tracing = AgentTracing.from_env(
         "CAMERA_AGENT", default_service_name="camera-agent"
     )
+    memory = InMemoryProvider() if resolve_memory_enabled() else None
     agent = create_agent(
         transport,
         observability=tracing.observability if tracing is not None else None,
     )
+    if memory is not None:
+        agent = agent.with_short_term_memory(memory)
 
     print("  Type 'exit' or 'quit' to stop.")
     print()
@@ -119,6 +122,7 @@ async def main():
                     MessageHistory(),
                     "camera-session",
                     deps=session,
+                    save_to=[memory] if memory is not None else None,
                 )
                 _print_response(result.output)
             except Exception as e:

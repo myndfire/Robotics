@@ -17,14 +17,17 @@ from dotenv import load_dotenv
 
 load_dotenv()  # read .env into os.environ before any module imports env vars
 
-from agent_harness.memory import MessageHistory
+from agent_harness.memory import InMemoryProvider, MessageHistory
 from agent_observability import AgentTracing
 from camera_agent.specialist import CameraSpecialist
 from embedded_system_services import BoardHub
 from relay_agent.specialist import RelaySpecialist
 
 from vision_orchestrator_agent.agent_factory import create_agent
-from vision_orchestrator_agent.config import resolve_conversation_id
+from vision_orchestrator_agent.config import (
+    resolve_conversation_id,
+    resolve_memory_enabled,
+)
 from vision_orchestrator_agent.deps import OrchestratorDeps
 
 
@@ -74,9 +77,12 @@ async def main():
     tracing = AgentTracing.from_env(
         "VISION_ORCHESTRATOR", default_service_name="vision-orchestrator-agent"
     )
+    memory = InMemoryProvider() if resolve_memory_enabled() else None
     agent = create_agent(
         observability=tracing.observability if tracing is not None else None,
     )
+    if memory is not None:
+        agent = agent.with_short_term_memory(memory)
 
     print("Vision Orchestrator Agent")
     print(f"  Camera: {camera.describe()}")
@@ -102,6 +108,7 @@ async def main():
                     MessageHistory(),
                     f"orchestrator-{deps.conversation_id}",
                     deps=deps,
+                    save_to=[memory] if memory is not None else None,
                 )
                 _print_response(result.output)
             except Exception as exc:

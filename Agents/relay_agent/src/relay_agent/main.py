@@ -27,12 +27,13 @@ from relay_agent.config import (
     BleSettings,
     HttpSettings,
     StartupSettings,
+    resolve_memory_enabled,
     resolve_transport,
 )
 from relay_agent.http import HttpSession, format_device_error
 from relay_agent.relays import RelayRegistry
 from relay_agent.startup import initialize_relays_off
-from agent_harness.memory import MessageHistory
+from agent_harness.memory import InMemoryProvider, MessageHistory
 
 
 _DEFAULT_BASE_URL = "http://localhost:11434/v1"
@@ -127,11 +128,14 @@ async def main():
     tracing = AgentTracing.from_env(
         "RELAY_AGENT", default_service_name="relay-agent"
     )
+    memory = InMemoryProvider() if resolve_memory_enabled() else None
     agent = create_agent(
         transport,
         registry,
         observability=tracing.observability if tracing is not None else None,
     )
+    if memory is not None:
+        agent = agent.with_short_term_memory(memory)
     startup = StartupSettings.from_env()
 
     print("  Type 'exit' or 'quit' to stop.")
@@ -156,6 +160,7 @@ async def main():
                     MessageHistory(),
                     "relay-session",
                     deps=session,
+                    save_to=[memory] if memory is not None else None,
                 )
                 _print_response(result.output)
             except Exception as e:

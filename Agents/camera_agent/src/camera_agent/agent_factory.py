@@ -75,6 +75,15 @@ def resolve_thinking_level() -> str:
     ).strip() or _DEFAULT_THINKING_LEVEL
 
 
+def resolve_memory_enabled() -> bool:
+    """Whether to keep short-term conversation memory (default: off)."""
+    return os.getenv("CAMERA_AGENT_MEMORY_ENABLED", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+
+
 def resolve_extra_headers() -> dict[str, str]:
     """Extra HTTP headers for the model endpoint, as a JSON object (default: none)."""
     raw = os.getenv("CAMERA_AGENT_EXTRA_HEADERS", "").strip()

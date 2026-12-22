@@ -60,8 +60,17 @@ def _extra_headers_from_env() -> dict[str, str]:
     return {str(key): str(value) for key, value in parsed.items()}
 
 
+def resolve_memory_enabled() -> bool:
+    """Whether to keep short-term conversation memory (default: off)."""
+    return os.getenv("VISION_ORCHESTRATOR_MEMORY_ENABLED", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+
+
 def resolve_conversation_id() -> str:
-    """Conversation id that scopes each specialist's private memory."""
+    """Conversation id that scopes session IDs when memory is enabled."""
     return (
         os.getenv("VISION_ORCHESTRATOR_CONVERSATION_ID") or "default"
     ).strip() or "default"

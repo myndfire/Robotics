@@ -1,9 +1,9 @@
 """Camera specialist runtime used by orchestrators.
 
-Owns everything the camera agent needs to run: its ``ManagedAgent``, private
-short-term memory, board endpoint configuration, and board session. Callers
-only use :meth:`CameraSpecialist.ask`; prompts, tools, histories, and hardware
-access stay inside this runtime.
+Owns everything the camera agent needs to run: its ``ManagedAgent``, optional
+private short-term memory, board endpoint configuration, and board session.
+Callers only use :meth:`CameraSpecialist.ask`; prompts, tools, histories, and
+hardware access stay inside this runtime.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from embedded_system_services.board_hub import (
     SharedBleSession,
 )
 
-from camera_agent.agent_factory import create_agent
+from camera_agent.agent_factory import create_agent, resolve_memory_enabled
 from camera_agent.http import HttpDevice
 
 
@@ -60,7 +60,7 @@ class CameraSpecialist:
     def __init__(
         self,
         agent: ManagedAgent,
-        memory: InMemoryProvider,
+        memory: InMemoryProvider | None,
         endpoint: BoardEndpoint,
         session: HttpDevice | SharedBleSession,
         hub: BoardHub,
@@ -109,11 +109,13 @@ class CameraSpecialist:
         tracing = AgentTracing.from_env(
             "CAMERA_AGENT", default_service_name="camera-agent"
         )
-        memory = InMemoryProvider()
+        memory = InMemoryProvider() if resolve_memory_enabled() else None
         agent = create_agent(
             endpoint.transport,
             observability=tracing.observability if tracing is not None else None,
-        ).with_short_term_memory(memory)
+        )
+        if memory is not None:
+            agent = agent.with_short_term_memory(memory)
         return cls(
             agent=agent,
             memory=memory,
@@ -125,8 +127,9 @@ class CameraSpecialist:
         )
 
     async def ask(self, task: str, conversation_id: str = "default") -> str:
-        """Run one camera task in this specialist's private history."""
+        """Run one camera task, using private history when memory is enabled."""
         session_id = f"camera-{conversation_id}"
+        save_to = [self._memory] if self._memory is not None else None
         async with self._hub.lock_for(self._endpoint.key):
             try:
                 result = await self._agent.run(
@@ -134,7 +137,7 @@ class CameraSpecialist:
                     MessageHistory(),
                     session_id,
                     deps=self._session,
-                    save_to=[self._memory],
+                    save_to=save_to,
                 )
             except Exception as exc:
                 detail = str(exc).strip()
